@@ -1415,3 +1415,54 @@ Task 5e stays unticked; see BLOCKED.md.
 [t=107.183s] HTTP RESP: building head
 [t=107.183s] HTTP RESP: sent
 ```
+
+### Analysis
+
+Pulled `ae06660`. The verbatim block above is untouched. Host-operator
+note: `t=105.963s` matches 4 consecutive lines, so the first match
+(line 4441, the `EVENT_NEWPEER` line itself) was used as the sed start.
+The 120-line sed window only reaches t=107.183s (SOCK-line flood), so
+kick-time lines below are from the whole-file grep block (host log
+lines 4875-4957).
+
+1. **PlayerReadyRequest timestamps** (`EVENT_NEWPEER` t=105.963s,
+   `KICKSEND` t=116.340s, kick delta 10.377s): no `Rejected` and no
+   `corrupt` PlayerReadyRequest line anywhere in the file (count 0
+   each). `Accepted` lines in this join's window:
+   - t=105.963s (delta vs NEWPEER +0.000s, vs KICKSEND -10.377s),
+     `a0=0x0000000047578046` (=1196916806, the `sessionID`/`connect_id`
+     in the peerAdd body at t=106.158s), `a1=1`.
+   - t=116.331s (+10.368s vs NEWPEER, -0.009s vs KICKSEND),
+     `a0=0x28f06043102b33ff` (=2949963597078017023, the joiner
+     `profile_ids` value in that peerAdd body), `a1=1`.
+   - t=116.334s (+10.371s vs NEWPEER, -0.006s vs KICKSEND),
+     `a0=0x0000000047578046`, `a1=1`.
+   - After KICKSEND, still `Accepted`: t=116.583s (+0.243s),
+     t=116.722s, t=116.971s (all `a0=0x47578046`, `a1=1`).
+   (Two earlier `Accepted` lines at t=38.001s/38.115s predate this join.)
+
+2. **`peerremove` / `Disconnect called` anywhere in the file:**
+   `grep -c` equivalent counts in the verbatim grep block are 0 and 0.
+   Also 0 for `Kicking player` and `marking PeerID`. (`Rejecting packet`
+   occurs 4 times = 2 events at t=38.082s/38.207s, before this join;
+   none at kick time.)
+
+3. **`UpdateAdvertisementInfo - read stream failure`:** does not
+   appear at any time (count 0 for `UpdateAdvertisementInfo`).
+
+4. **Host's own 31B packet at t=116.340s**, verbatim:
+   `4910:[t=116.340s] SOCK CH full 31B 001d1302010f0000000000ffffffff00 00ffffffff09010600000000000000`
+   `4881:[t=116.340s] KICKSEND 00 b=0000000140000000 t=0000000000110000 +0x6402d0 +0x644000 +0x6439ed +0x6434ac +0x40d134 +0x774210 +0x774238 +0x430e34`
+   Byte-by-byte vs the measured joiner packet in the 5e trace
+   (`001d1301020f0000000000ffffffff0000ffffffff09010600000000000000`):
+   differing indices are only 3 (joiner `01` / host `02`) and 4
+   (joiner `02` / host `01`) — the dest/src station bytes, reversed
+   for the opposite direction. The other 29 of 31 bytes are identical,
+   including `09 01 06 00` + 5 zero data bytes. No reason field.
+
+Routing (per 5e-2 done-when): no named decision log line sits at kick
+time — only the two `Accepted PlayerReadyRequest` lines 9ms/6ms before
+`KICKSEND`, with no reject/disconnect/kick log line. So this routes to
+**Task 5e-3 (probe v3)** next; 5e-4 has no measured decision line yet
+and no VERDICT2 can be written. No probe/code/reply edit was made in
+5e-2; `race_ids`/`statGroup_ids` untouched.

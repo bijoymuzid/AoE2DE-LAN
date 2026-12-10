@@ -519,7 +519,7 @@ Corrections to the Verified facts table above (do not re-derive):
 
 ### Task 5e-1: Preserve the offline trace (executor, Windows; no code, no game run)
 
-- [ ] Status: not done
+- [x] Status: done (commit `15e4c7e`, pushed)
 - **Files:** `notes/kick-decomp/` (new copies), `PLAN-KICK.md`,
   `notes/kick-log.md` (already modified by 5e trace — KEEP, do not reset).
 - **What to do:** from repo root `D:\aoe2lan-repo` (bash), exactly:
@@ -540,7 +540,7 @@ Corrections to the Verified facts table above (do not re-derive):
 
 ### Task 5e-2: Host-log window from probe run 4 (host operator, Linux; no new run, no code)
 
-- [ ] Status: not done
+- [x] Status: done (host commit `ae06660`; analysis in `notes/kick-log.md` `## Host window run 4` / `### Analysis` — no decision line at kick time, routes to 5e-3)
 - **Owner:** the friend/host operator on the Linux host — this file is only on
   that machine; the Windows executor cannot fetch it (no ssh, 5c timeline).
   Executor: after 5e-1 is pushed, send the host operator this block / wait for
