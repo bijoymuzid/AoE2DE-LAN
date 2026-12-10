@@ -175,3 +175,41 @@ Context differing between the runs: run 1 was `AOE2LAN_REL=2` (DLL
 in both runs. Changed fields are the low 32 bits at `+0x38` and the
 `+0x40` qword; everything else above is stable. Probe run 3 (widened
 dump, `peer+0x00..0xff`) is pending a host build/run.
+
+## Probe run 3
+
+Task 5b widened dump (`ea427fb`), Linux host 2026-12-10 ~20:50 +06. Same
+DLL on both machines (host-built, served to joiner, downloaded
+20:51:10 per HTTP log): `dbghelp.dll` 278016 bytes, md5
+`97543930af7507463a2e7345ebed7c50`. No `AOE2LAN_REL` pin (rotation served
+cand=2 at join). Host log `logs/lanhook-244-11168465.log` (game pid 103074),
+sessionID `1196914196`.
+
+```
+[t=176.456s] rlink INFO: "WorldwideAdvertisementService::Process - EVENT_NEWPEER" a0=0x0000000000000002 a1=0x0000000000000000 a2=0x000000000000000f a3=0x0000000000000000
+[t=176.630s] HTTP REQ /game/party/peerAdd
+[t=176.630s] HTTP BODY callNum=50&connect_id=1196914196&match_id=1196914196&profile_ids=%5B2949963597078017023%5D&race_ids=%5B-1%5D&sessionID=1196914196&statGroup_ids=%5B0%5D&teamIDs=%5B0%5D
+[t=177.033s] RELSHAPE n=2 cand=2 callNum=51 fullpath=/game/relationship/getRelationships?callNum=51&connect_id=1196914196&sessionID=1196914196
+[t=186.826s] KICKSEND 00 b=0000000140000000 t=0000000000110000 +0x6402d0 +0x644000 +0x6439ed +0x6434ac +0x40d134 +0x774210 +0x774238 +0x430e34
+[t=186.826s] KICKPEER mgrcount=1 beg=0x7e53eed0 end=0x7e53eee0
+[t=186.826s] KICKPEER e=0 peer=0x818fb140 f38=46736 i48=0 i4c=0 i100=0
+[t=186.826s] KICKPEER e=0 raw30=020000000000000090b6637e00000000003057714f6339420000000000000000
+[t=186.826s] KICKPEER e=0 off=0x0 dump=006f66430100000090c444800000000018ca448000000000e6cb448000000000
+[t=186.826s] KICKPEER e=0 off=0x20 dump=02223a322c22506c90ec537e00000000020000000000000090b6637e00000000
+[t=186.826s] KICKPEER e=0 off=0x40 dump=003057714f63394200000000000000009bbc1a6b000000000000000000000000
+[t=186.826s] KICKPEER e=0 off=0x60 dump=000000000000000000000000000000000f000000000000001476574700000000
+[t=186.826s] KICKPEER e=0 off=0x80 dump=e022eb6c00000000901e860a00000000030000000300000001373235372e3020
+[t=186.826s] KICKPEER e=0 off=0xa0 dump=5ebc1a6b0000000000222c2253616d70c0ec537e000000000000000000000000
+[t=186.826s] KICKPEER e=0 off=0xc0 dump=a0ee537e000000000000000022352e3900000000000000000000000000000000
+[t=186.826s] KICKPEER e=0 off=0xe0 dump=000000000000000000000000000000000000000000000000003a224e6f6e6522
+```
+
+Notes:
+
+- Kick 10.370 s after `EVENT_NEWPEER` (186.826 − 176.456) — same ~10.4 s.
+- `mgrcount=1` (`end-beg=0x10`) explains why only `e=0` is ever dumped.
+  11 `KICKPEER` lines total (1 mgrcount + 2 raw30-style + 8 widened dumps);
+  no `peerremove`.
+- `f38=46736` (`0xb690`, changed again; runs: `0xf660`, `0xb960`, `0xb690`),
+  still neither 3 nor 4; `i48=i4c=i100=0` again. `+0x30` qword still `0x2`;
+  `+0x38=0x7e63b690`, `+0x40=0x4239634f71573000`, `+0x48=0x0`.
