@@ -903,7 +903,7 @@ int WINAPI Hook_send(SOCKT s, const char *buf, int len, int flags) {
         DWORD64 base = g_ModBase();
         DWORD64 anchor = 0;
         DWORD64 *sp = &anchor;   // local-var anchor: works without frame pointers
-        char b[240]; int i = 0; const char *m = "KICKSEND";
+        char b[512]; int i = 0; const char *m = "KICKSEND";
         while (*m) b[i++] = *m++;
         b[i++] = ' ';
         b[i++] = "0123456789abcdef"[((unsigned char)buf[26]) >> 4];
@@ -920,9 +920,9 @@ int WINAPI Hook_send(SOCKT s, const char *buf, int len, int flags) {
         b[i++] = ' '; b[i++] = 't'; b[i++] = '=';
         { DWORD64 r = sbase; for (int sh = 60; sh >= 0; sh -= 4) b[i++] = "0123456789abcdef"[(r >> sh) & 15]; }
         // collect image-range return addresses scanning the real stack up to its base
-        DWORD64 frames[8]; int nfr = 0;
+        DWORD64 frames[24]; int nfr = 0;
         if (sbase) HC_TRY
-            for (DWORD64 *p = &anchor; (DWORD64)p < sbase - 8 && nfr < 8; p++) {
+            for (DWORD64 *p = &anchor; (DWORD64)p < sbase - 8 && nfr < 24; p++) {
                 DWORD64 a = *p;
                 if (a > base && a < base + 0x4000000ULL) frames[nfr++] = a;
             }
@@ -937,6 +937,16 @@ int WINAPI Hook_send(SOCKT s, const char *buf, int len, int flags) {
             }
         }
         b[i] = 0; log_line(b);
+        { char hb[240]; int hi = 0;
+          hi = bsput_i(hb, hi, "KICKHEX hex=");
+          HC_TRY
+              for (int q = 0; q < 31 && hi < (int)sizeof hb - 4; q++) {
+                  unsigned c = HC_RD8(((DWORD64)buf) + q);
+                  hb[hi++] = "0123456789abcdef"[c >> 4];
+                  hb[hi++] = "0123456789abcdef"[c & 15];
+              }
+          } __except (EXCEPTION_EXECUTE_HANDLER) { hb[hi++] = '?'; }
+          hb[hi] = 0; log_line(hb); }
         // PLAN-KICK Task 2: dump the rejected peer object(s) at kick time.
         // Peer list: g = [base+0x4C9E5F0], mgr = [g+0x1880], vec = [mgr+0x70]..[mgr+0x78],
         // stride 0x10. NOTE: g_Base is static to lanhook.c, so use base == g_ModBase() here.
