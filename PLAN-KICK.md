@@ -16,8 +16,9 @@ fails** and fixes the *input* to that check. It does not patch game code.
 - Tasks 1, 2, 3, 4, 5, 5b: done. Task 6: BLOCKED. Every live join (REL=2/3/4,
   Task 4 build, probe runs 1–3) was kicked **10.37–10.4 s after
   `EVENT_NEWPEER`**. Evidence: `D:\aoe2lan-repo\notes\kick-log.md`.
-- Repo `D:\aoe2lan-repo` clean at `e9d3aa4` (2026-12-10 checkpoint
-  review round 1; `main...origin/main` 0/0); joiner `dbghelp.dll` md5
+- Repo `D:\aoe2lan-repo` clean at `2a24631` (2026-12-10 final
+  verification; review round 2 APPROVED; `main...origin/main` 0/0);
+  joiner `dbghelp.dll` md5
   `2dae060b4475296f53199e20d392c8fd` (281088 B, measured on the joiner
   2026-12-10) — no drift since the probe-run-5 deploy.
 - Baseline re-verified 2026-12-10 (Windows): `srvtest.exe 110` in background
@@ -51,8 +52,10 @@ fails** and fixes the *input* to that check. It does not patch game code.
   `param_1 + 0x20` is zero (`CLASS6: GENERIC-DISPATCHER`).
   All three direct callers of the flush wrapper `0x140f00f40`
   are now done and classified generic (`CLASS4`/`CLASS5`/
-  `CLASS6`). Next: final verification (Task 3 in game-folder
-  `PLAN.md`), then 5e-4 only with a measured decision field
+  `CLASS6`). Final verification done (`2a24631`, review round 2
+  APPROVED 2026-12-10; reviewer reran test-all twice `PASS` and
+  build `=== build ok ===`, tree clean). Next: 5e-4 only with a
+  measured decision field
   from an earlier task, then Task 6. Do not run Task 6 until
   a join survives 120 s with no host `KICKSEND`.
 - **Premise correction 2026-12-10 (Task 5e trace):** the 31-byte packet is a
