@@ -575,7 +575,7 @@ Corrections to the Verified facts table above (do not re-derive):
 
 ### Task 5e-3: Probe v3 — widen the KICKSEND stack 8→24 + full packet hex (only if 5e-2 silent)
 
-- [ ] Status: not done
+- [x] Status: done (code `fc37291`; probe run 5 in `notes/kick-log.md` — 24 frames captured, first non-skipped live function `0x1404da210` named and decompiled (`kick5e3.c`), stop per plan, no VERDICT2 yet)
 - **Files:** `D:\aoe2lan-repo\dev\lanhook\iathook.c` ONLY, inside the existing
   `KICKSEND` block in `Hook_send` (search `KICKSEND`). Three edits, nothing else:
   1. `DWORD64 frames[8]; int nfr = 0;` → `DWORD64 frames[24]; int nfr = 0;`

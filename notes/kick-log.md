@@ -1497,3 +1497,57 @@ and no VERDICT2 can be written. No probe/code/reply edit was made in
 [t=400.511s] KICKCODE +0xdd34c0: 7424504883c4305fc333c048894424204533c94533c033d233c9ff15d05b3c02cccccccccccccccccccccccccccccccc40534883ec20488bd94883c140e8ee664dff488bcb4883c4205be9e1664dffcc40534883ec20488bd94881c1f8000000
 [t=400.511s] KICKCODE +0xa1c5cd: cccccc488b41084885c07416483bd07311488b09803c1120760e48ffc2483bd072f2b8ffffffffc3488bc2c3cccccccccccccc40534883ec20488bd9488b094885c9742048837b10007605e8731e3502488d05dc14870348890333c048894310
 ```
+
+### Analysis (5e-3 executor analysis, this loop only)
+
+KICKHEX at t=400.511s is byte-identical to the run-4 host packet:
+`001d1302010f000000000000ffffffff0000ffffffff09010600000000000000`
+(type-9 SendData, dest/src bytes 3-4 = `02 01`; compare 5e-2 Q4).
+Frames did NOT stop at 8: 24 frames captured. Full VA =
+`0x140000000 + rva`. `pdata_bounds.py` for every frame beyond
+`+0x430e34` (function `0x140430bc0`, skip-listed):
+
+| frame | pdata function | note |
+|---|---|---|
+| `+0x3666e58` | NO pdata entry | KICKCODE = qword pointer table (data slot) |
+| `+0x42d9b1` | `0x14042d930..0x14042d9f2` | envelope ctor, already decompiled in 5e trace (`kickd930.c`); Peer::Send constructs it before calling `0x140430bc0`, and SendData is Peer::Send's caller, so this slot cannot be a live ancestor above SendData (stale) |
+| `+0x43145b` | `0x1404310c0..0x14043173d` | Peer::Send — SKIP (already decompiled) |
+| `+0x2cb775` | `0x1402ca930..0x1402cb780` | Session::SendData — SKIP (already decompiled) |
+| `+0x3666c98` | NO pdata entry | KICKCODE = qword pointer table (data slot) |
+| `+0x4da101` | `0x1404da101..0x1404da109` (8 B) | at-frame bytes `83 3b 01 e9…` (cmp;jmp, no call) — cannot hold a live return address; stored fn pointer |
+| `+0x4da110` | `0x1404da110..0x1404da18f` | at-frame = fn prologue (`48 89 5c24 08…`) — return to fn start impossible live; stored fn pointer |
+| `+0x4da27c` | `0x1404da210..0x1404da29b` | at-frame follows `call [rdx+0x10]` — plausible live return |
+| `+0x4d9b11` | `0x1404d9a10..0x1404d9b4a` | at-frame follows `call [rax+0x50]` — listed, not decompiled this loop |
+| `+0xf14948` | `0x140f14660..0x140f14a1d` | at-frame follows `call r10` — listed, not decompiled this loop |
+| `+0x31fdf90` | NO pdata entry | KICKCODE = ASCII string data (data slot) |
+| `+0x3284af8` | NO pdata entry | KICKCODE = qword pointer table (data slot) |
+| `+0xf011a5` | `0x140f00f40..0x140f011f4` | at-frame follows a call — listed, not decompiled this loop |
+| `+0x3217bd8` | NO pdata entry | KICKCODE = qword pointer table (data slot) |
+| `+0xdd34c0` | `0x140dd34c0..0x140dd3529` | at-frame = fn prologue — stored fn pointer |
+| `+0xa1c5cd` | `0x140a1c5b0..0x140a1c5e7` | at-frame follows a call — listed, not decompiled this loop |
+
+First non-skipped live function above SendData is therefore
+**`0x1404da210`** (frame `+0x4da27c`). Decompiled only it
+(`kick5e3.c`, preserved in `notes/kick-decomp/`; whole body, no
+logging call and no branch toward send/disconnect inside it):
+
+```c
+void FUN_1404da210(longlong *param_1, undefined8 param_2,
+                   longlong *param_3, undefined8 param_4)
+{
+  pcVar1 = *(code **)(*param_1 + 0x58);          // param_1 vtable slot +0x58
+  uVar3  = (**(code **)(*param_3 + 8))(param_3); // param_3 vfunc +0x08 -> u16
+  uVar4  = (**(code **)*param_3)(param_3);       // param_3 vfunc +0x00 -> u64
+  uVar2  = (**(code **)(*param_3 + 0x10))(param_3); // param_3 vfunc +0x10 -> u8
+  (*pcVar1)(param_1, param_2, uVar2, uVar4, uVar3, param_4);
+  return;
+}
+```
+
+Object fields read: none directly — only vtable slots
+`param_1+0x58`, `param_3+0x00`, `param_3+0x08`, `param_3+0x10`
+(getter calls), then a forward to `(*param_1+0x58)(...)`. Per 5e-3,
+stop here: no further tracing this loop, and no VERDICT2/fix is
+available from this thunk alone. Next loop needs the planner to
+pick the step above `0x1404da210` (observed live returns above it:
+`0x1404d9a10`, `0x140f14660`, `0x140f00f40`, `0x140a1c5b0`).
