@@ -1288,7 +1288,7 @@ Corrections to the Verified facts table above (do not re-derive):
 
 ### Task 5e-3f: Decompile only `0x140f1a900`, read to flush call site `0x140f1aaf5` (analysis only)
 
-- [ ] Status: not done
+- [x] Status: done (decompiled only `0x140f1a900` to the `FUN_140f00f40` call, `CLASS4: GENERIC-DISPATCHER` in `notes/kick-log.md` `## Task 5e-3f — 0x140f1a900`, stop per plan)
 - **Depends on:** Task 5e-3e checkpoint review directly above (ticked
   2026-12-10). `0x140f00f40(param_1)` is the flush+serialize wrapper
   pinned there: param_1 fields `+0x10` = station, `+0x28/+0x30` =
@@ -1414,9 +1414,7 @@ Corrections to the Verified facts table above (do not re-derive):
     value exactly `DECISION-CANDIDATE` or `GENERIC-DISPATCHER`.
   - `git status --short` → empty after step-5 commit and push.
   - No `VERDICT2:` line written; checkpoint below not ticked.
-- **Proof:** (executor fills in: both actual `pdata_bounds`
-  output lines including suffixes, decompiler `wrote 1 functions`
-  line, the four record lines, commit hash)
+- **Proof:** 2026-12-10, analysis only (no tests required by plan; no build, no `srvclient.py`, no game run, no code/reply edits). Step 1 grep `140f1a900` in `notes/kick-decomp/` + game-folder `kick*.c` -> no match (exit 1), so steps 2-3 ran. `python notes/pdata_bounds.py 0x140f1a900` -> `VA 0x140f1a900 in function 0x140f1a900..0x140f1ab2c (size 556)  CLEAN-CHECK: gametext.bin offset 0xf19900 len 556`; `python notes/pdata_bounds.py 0x140f1aaf5` -> `VA 0x140f1aaf5 in function 0x140f1a900..0x140f1ab2c (size 556)  CLEAN-CHECK: gametext.bin offset 0xf19900 len 556`. Decompiler -> `wrote 1 functions to D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3f.c`. Exactly one `FUN_140f00f40(` call in the decompile (`kick5e3f.c:127`), recorded to that call only, nothing past it recorded. Four record lines at `notes/kick-log.md:1626-1629` (`SCANNED:`/`CALLARGS:`/`PREBRANCH: none`/`CLASS4: GENERIC-DISPATCHER` in `## Task 5e-3f — 0x140f1a900`), every backtick-quoted decompile expression re-checked as a verbatim substring of `kick5e3f.c` (or the `kick5e3e.c:5` signature fragment); before `unresolved:` markers, greps for `140f00590`/`142d6dc48` in `notes/kick-decomp/` found no preserved definition and no `0x<va>` definition header for those callees. Preserved copy `notes/kick-decomp/kick5e3f.c` md5 `ff6b0c9bfc84e757e977bb0437bd1e6f`, byte-identical (`cmp` clean) to the game-folder copy; header at `kick5e3f.c:1`. `git status --short` -> empty after this commit and push; commit hash: this commit (`kick: task 5e-3f - decompile 0x140f1a900 to call site 0x140f1aaf5`, reported in executor reply). No `VERDICT2:` line written; checkpoint below not ticked.
 
 - [ ] Checkpoint: planner reads `SCANNED:` / `CALLARGS:` /
   `PREBRANCH:` / `CLASS4:` for `0x140f1a900` before any further
