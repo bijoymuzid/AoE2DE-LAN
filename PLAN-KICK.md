@@ -967,7 +967,7 @@ Corrections to the Verified facts table above (do not re-derive):
 
 ### Task 5e-3d: Finish the `0x140f14660` routing record from the preserved decompile (analysis only, no new decompile)
 
-- [ ] Status: not done
+- [x] Status: done (routing record from preserved `kick5e3c.c` only, `CLASS2: GENERIC-ROUTER` in `notes/kick-log.md` `## Task 5e-3d — 0x140f14660 routing`, stop per plan)
 - **Depends on:** Task 5e-3c checkpoint review directly above (ticked
   2026-12-10). The whole function is already preserved at
   `notes/kick-decomp/kick5e3c.c` (133 lines) — read that file only.
@@ -1069,7 +1069,7 @@ Corrections to the Verified facts table above (do not re-derive):
     section, each quoting decompile verbatim.
   - `git status --short` → empty after the step-3 commit and push.
   - No `VERDICT2:` line written; checkpoint below not ticked.
-- **Proof:** (executor fills in)
+- **Proof:** 2026-12-10, analysis only (no tests required by plan; no new decompile, no build, no `srvclient.py`, no game run, `targets.txt` and every `*.c` untouched). Read `notes/kick-decomp/kick5e3c.c` in full; before writing `unresolved:`, `grep -rn "140f34e30" notes/kick-decomp/` -> only `kick5e3c.c:76` and `grep -rn "140f144c0" notes/kick-decomp/` -> only `kick5e3c.c:85`, as expected. Six record lines at `notes/kick-log.md:1612-1617` (`STATION-BRANCH:`/`LOOKUP-DROP:`/`MSG-BUILD:`/`SELF-OR-FORWARD:`/`TAIL-GATE:`/`CLASS2: GENERIC-ROUTER` in `## Task 5e-3d — 0x140f14660 routing`), each quoting the preserved decompile verbatim (every quoted expression re-checked as a substring of `kick5e3c.c`). `grep -n "STATION-BRANCH:\|LOOKUP-DROP:\|MSG-BUILD:\|SELF-OR-FORWARD:\|TAIL-GATE:\|CLASS2:" notes/kick-log.md` -> the six lines above. `git status --short` -> empty after this commit and push; commit hash: this commit (`kick: task 5e-3d - 0x140f14660 routing record from preserved decompile`, reported in executor reply). No `VERDICT2:` line written; checkpoint below not ticked.
 
 - [ ] Checkpoint: planner reads the five routing lines + `CLASS2:`
   before writing the `0x140f00f40` decompile task (call site
