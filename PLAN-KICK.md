@@ -16,8 +16,9 @@ fails** and fixes the *input* to that check. It does not patch game code.
 - Tasks 1, 2, 3, 4, 5, 5b: done. Task 6: BLOCKED. Every live join (REL=2/3/4,
   Task 4 build, probe runs 1–3) was kicked **10.37–10.4 s after
   `EVENT_NEWPEER`**. Evidence: `D:\aoe2lan-repo\notes\kick-log.md`.
-- Repo `D:\aoe2lan-repo` clean at `2a24631` (2026-12-10 final
-  verification; review round 2 APPROVED; `main...origin/main` 0/0);
+- Repo `D:\aoe2lan-repo` clean at `00f0699` (2026-12-10 checkpoint
+  review round 3 APPROVED; `main...origin/main` 0/0 at that commit,
+  this tick committed and pushed on top);
   joiner `dbghelp.dll` md5
   `2dae060b4475296f53199e20d392c8fd` (281088 B, measured on the joiner
   2026-12-10) — no drift since the probe-run-5 deploy.
@@ -57,6 +58,21 @@ fails** and fixes the *input* to that check. It does not patch game code.
   build `=== build ok ===`, tree clean). Next: 5e-4 only with a
   measured decision field
   from an earlier task, then Task 6. Do not run Task 6 until
+  a join survives 120 s with no host `KICKSEND`.
+- Task 5e-3i done (`00f0699`). Checkpoint after 5e-3i REVIEWED
+  2026-12-10 (round 3, APPROVED) and ticked (see checkpoint
+  review under Task 5e-3i): `0x140f1b4e0` holds the sole direct
+  caller site `0x140f1b650` of `0x140f01340`; it looks up via
+  `param_1[0x58a]`, on a miss builds via BUILDER-A
+  `FUN_140f00590(puStackX_8,puVar1,param_1)` whose return feeds
+  the flush arg1, and on the lookup-miss path reaches
+  `FUN_140f01340(puVar3,param_2,param_3);` only when the
+  indirect result `cVar2` (via `param_1[0x58b]` slot +8) is
+  non-zero (`CLASS7: GENERIC-DISPATCHER`). No packet, message,
+  or session-input field is read in `PREBRANCH:`. Next: final
+  verification (Task 3 in game-folder `PLAN.md`), then 5e-4
+  only with a measured decision field from an earlier task
+  (5e-3i supplies none), then Task 6. Do not run Task 6 until
   a join survives 120 s with no host `KICKSEND`.
 - **Premise correction 2026-12-10 (Task 5e trace):** the 31-byte packet is a
   type-9 `SendData` packet (5-byte all-zero data), NOT a RemovePeer/reason-1000
@@ -1941,7 +1957,50 @@ Corrections to the Verified facts table above (do not re-derive):
 
 - [x] Status: done (decompiled only `0x140f1b4e0` to the `FUN_140f01340` call, `CLASS7: GENERIC-DISPATCHER` in `notes/kick-log.md` `## Task 5e-3i — 0x140f1b4e0`, stop per plan)
 - **Proof:** VA 0x140f1b4e0 in function 0x140f1b4e0..0x140f1b693 (size 435)  CLEAN-CHECK: gametext.bin offset 0xf1a4e0 len 435; VA 0x140f1b650 in function 0x140f1b4e0..0x140f1b693 (size 435)  CLEAN-CHECK: gametext.bin offset 0xf1a4e0 len 435; VA 0x140f1b5bd in function 0x140f1b4e0..0x140f1b693 (size 435)  CLEAN-CHECK: gametext.bin offset 0xf1a4e0 len 435; `wrote 1 functions to D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3i.c`; `FUN_140f01340(` count 1; `FUN_140f00590(` count 1; record lines `SCANNED:`/`CALLARGS:`/`PREBRANCH:`/`CLASS7:` at `notes/kick-log.md:1655-1658` under `## Task 5e-3i — 0x140f1b4e0`; md5 8248d044e82d550f923c415c8990ee69 for both `D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3i.c` and `notes/kick-decomp/kick5e3i.c` (`cmp` clean)
-- [ ] Checkpoint: planner reads `SCANNED:` / `CALLARGS:` / `PREBRANCH:` / `CLASS7:` for `0x140f1b4e0` before any further decompile (`0x140f1b420`, `FUN_140f00590`, wrapper `0x140f01390`) or 5e-4 work. Executor stops here.
+- [x] Checkpoint: planner reads `SCANNED:` / `CALLARGS:` / `PREBRANCH:` / `CLASS7:` for `0x140f1b4e0` before any further decompile (`0x140f1b420`, `FUN_140f00590`, wrapper `0x140f01390`) or 5e-4 work. Executor stops here.
+  REVIEWED 2026-12-10 (round 3, APPROVED) — ticked:
+  - Done-when met: four lines at `notes/kick-log.md:1655-1658`
+    under `## Task 5e-3i — 0x140f1b4e0` (`:1654`), exactly one
+    `FUN_140f01340(` call (`FUN_140f01340(puVar3,param_2,param_3);`)
+    and one `FUN_140f00590(` call (BUILDER-A), `kick5e3i.c` md5
+    `8248d044e82d550f923c415c8990ee69` byte-identical in both
+    trees (`cmp` clean, reviewer-verified), committed `00f0699`
+    and pushed, repo clean, no new `VERDICT2:` line in the
+    5e-3i section. All three `pdata_bounds` lines and the
+    `0x140f1b4e0..0x140f1b693 ENCRYPTED (first diff at +0x0)`
+    clean-check line re-verified by the reviewer; every
+    backticked expression in the four lines is a verbatim
+    substring of `kick5e3i.c` or of `kick5e3h.c:3` where named
+    (79 spans, 0 bad).
+  - `CLASS7: GENERIC-DISPATCHER` stands: `PREBRANCH:`
+    `if (cVar2 == '\0') goto code_r0x000140f1b66e;` tests only
+    the local `cVar2` returned by
+    `cVar2 = (*pcVar5)(plVar4,&puStackX_8);`, whose producing
+    lines `plVar4 = (longlong *)param_1[0x58b];` and
+    `pcVar5 = *(code **)(*plVar4 + 8);` read no packet, message,
+    or session-input field in the `PREBRANCH:` expression
+    itself, inside the enclosing found/not-found lookup-miss
+    guard `if (puVar3 == (undefined8 *)0x0) {` (on the found
+    path the call is unconditional after the `else` block).
+    Classification is from `PREBRANCH:` only, per plan; the
+    origin of `cVar2` stays unresolved like `param_4` in
+    `CLASS5`. Minor note only: the `CALLARGS:` grep
+    enumeration for `func_0x0001409914d0()` omits the call site
+    at `notes/kick-decomp/joinpath.c:279` (still call sites
+    only, no definition header; no effect on `CLASS7`).
+  - Reviewer baseline rerun 2026-12-10: test-all twice plus
+    once with `TZ=America/Los_Angeles`
+    (`srvtest.exe 110` + `python srvclient.py` -> `PASS`,
+    exit 0 all runs, no flakiness) and `build.cmd` from
+    `dev/lanhook` -> `=== build ok ===` exit 0 with baseline
+    C4739/C4090 warnings only; test artifacts restored
+    (`cert.der` checked out, `srvtest.log` removed, tree
+    clean). This does not replace the Task 3 final
+    verification record.
+  - Next: Task 3 final verification (game-folder `PLAN.md`),
+    then 5e-4 only with a measured decision field from an
+    earlier task (5e-3i supplies none). This tick authorises
+    no fix, no further decompile, and no Task 6 run.
 
 ### Task 5e-4: VERDICT2 + single fix + live verify (only with a measured line from 5e-2, 5e-3, 5e-3b, 5e-3c, 5e-3d, 5e-3e, 5e-3f, 5e-3g, or 5e-3h)
 
