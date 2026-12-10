@@ -16,7 +16,7 @@ fails** and fixes the *input* to that check. It does not patch game code.
 - Tasks 1, 2, 3, 4, 5, 5b: done. Task 6: BLOCKED. Every live join (REL=2/3/4,
   Task 4 build, probe runs 1–3) was kicked **10.37–10.4 s after
   `EVENT_NEWPEER`**. Evidence: `D:\aoe2lan-repo\notes\kick-log.md`.
-- Repo `D:\aoe2lan-repo` clean at `9cba719` (2026-12-10 checkpoint
+- Repo `D:\aoe2lan-repo` clean at `138227b` (2026-12-10 checkpoint
   review; `main...origin/main` 0/0); joiner `dbghelp.dll` md5
   `2dae060b4475296f53199e20d392c8fd` (281088 B, measured on the joiner
   2026-12-10) — no drift since the probe-run-5 deploy.
@@ -41,17 +41,19 @@ fails** and fixes the *input* to that check. It does not patch game code.
   grow via `0x140797050`; returns 0 when growth fails), not a dispatcher.
 - Task 4 fix (`personalStatGroupID` for non-host rows): keep it,
   `srvclient.py` PASS depends on it, but it did **not** stop the kick.
-- Tasks 5e-1, 5e-2, 5e-3, 5e-3b: done (`9cba719`). Checkpoint after
-  5e-3b REVIEWED 2026-12-10 and ticked, with two corrections (see
-  checkpoint review under Task 5e-3b): `FUN_1402c62a0` was already
-  preserved (`Session::GetState`, `kickce280.c`) — the gate in
-  `0x1404d9a10` is found-session + state != STATE_DISCONNECTED, a
-  pass-through, so `CLASS: GENERIC-DISPATCHER` stands; and
-  `find_callers.py` on the adapter cluster has ZERO direct callers
-  (vtable targets) — do not run it as the next step. Next: Task 5e-3c
-  below — decompile only `0x140f14660`, read to first branch, stop —
-  then 5e-4 only with a measured decision field, then Task 6. Do not
-  run Task 6 until a join survives 120 s with no host `KICKSEND`.
+- Tasks 5e-1, 5e-2, 5e-3, 5e-3b, 5e-3c: done (`138227b`). Checkpoint
+  after 5e-3c REVIEWED 2026-12-10 and ticked, with corrections (see
+  checkpoint review under Task 5e-3c): the 5e-3c stop was the entry
+  trace log of `TComm_Provider_RL::SendP2PPacketRawMemCopy`
+  (`0x140f14660`), so its `CLASS:` is not established and its
+  routing/`PASSED:` questions are open; the chain above it is
+  verified direct (`0x140f00f40` call sites `0x140f011a0` +
+  `0x140f013af`). Next: Task 5e-3d below — finish the `0x140f14660`
+  routing record from the preserved `kick5e3c.c` (no new decompile),
+  stop — then the planner-written `0x140f00f40` decompile task at
+  the next checkpoint, then 5e-4 only with a measured decision
+  field, then Task 6. Do not run Task 6 until a join survives
+  120 s with no host `KICKSEND`.
 - **Premise correction 2026-12-10 (Task 5e trace):** the 31-byte packet is a
   type-9 `SendData` packet (5-byte all-zero data), NOT a RemovePeer/reason-1000
   packet — the Verified facts row below is wrong on that point. No host run
@@ -920,9 +922,158 @@ Corrections to the Verified facts table above (do not re-derive):
     an origin, neither of which this task establishes).
 - **Proof:** 2026-12-10, analysis only (no tests required by plan; no build, no `srvclient.py`, no game run). `pdata_bounds.py 0x140f14660` -> `VA 0x140f14660 in function 0x140f14660..0x140f14a1d (size 957)  CLEAN-CHECK: gametext.bin offset 0xf13660 len 957`; decompiler -> `wrote 1 functions to D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3c.c`; three correction lines at `notes/kick-log.md:1600-1602` (`GETSTATE:`/`GATE:`/`CLASS-CORRECTION:` under `### Checkpoint review correction (Task 5e-3c step 1)`); four record lines at `notes/kick-log.md:1606-1609` (`SCANNED:`/`PASSED:`/`STOP-POINT:`/`CLASS: GENERIC-DISPATCHER` in `## Task 5e-3c — 0x140f14660`); preserved copy `notes/kick-decomp/kick5e3c.c` md5 `ae166d8f14a418c3bbbd0980df92759c`, byte-identical to game-folder `dev/ghidra-dec/kick5e3c.c`; commit hash: this commit (`kick: task 5e-3c - decompile 0x140f14660 to first branch`, reported in executor reply). No `VERDICT2:` line written; checkpoint after 5e-3c not ticked.
 
-- [ ] Checkpoint: planner reads `SCANNED:` / `PASSED:` / `STOP-POINT:` /
+- [x] Checkpoint: planner reads `SCANNED:` / `PASSED:` / `STOP-POINT:` /
   `CLASS:` for `0x140f14660` before any further decompile,
   `find_callers.py`, or 5e-4 work.
+  REVIEWED 2026-12-10 — ticked with corrections:
+  - Done-when met: correction lines at `notes/kick-log.md:1600-1602`,
+    four record lines at `1606-1609`, `kick5e3c.c` md5
+    `ae166d8f14a418c3bbbd0980df92759c` byte-identical in both trees,
+    committed `138227b`, repo clean/pushed, Proof filled (actual
+    `pdata_bounds` + `wrote 1 functions` lines), no `VERDICT2:`.
+  - `CLASS: GENERIC-DISPATCHER` is NOT established for the whole
+    function: the stop-point was the unconditional entry trace
+    `FUN_140f19210(&UNK_143264280,0,&UNK_143285480,(int)*param_3);`
+    reached before any branch/forward, exactly as the literal
+    stop rule instructed. Planner decoding of the format strings
+    (`.rdata`, checkpoint read only): sink `0x143264280` = `Network`;
+    entry `0x143285480` =
+    `TComm_Provider_RL::SendP2PPacketRawMemCopy PKT=%d/%s (%u bytes) -> %lu`;
+    `0x1432854c8` = `... NULL station %lld` (param_2 == -1);
+    `0x143285508` = `... SendBroadcast()` (param_2 == -3);
+    `0x143285550` = `... SendMessage(station=%lld) -> %d` (other
+    stations). So `0x140f14660` is
+    `TComm_Provider_RL::SendP2PPacketRawMemCopy`: param_2 = station
+    id, param_3 = packet data, param_4 = length, param_6 = flag.
+    `func_0x000140e31090` has no pdata entry (leaf/thunk; type-name
+    lookup by the `*param_3` byte per the `%d/%s` format — inference
+    from the format string, not a decompile). `PASSED:` is
+    unanswered. Task 5e-3d finishes the routing record from the
+    preserved file; the stop rule there ignores unconditional
+    `FUN_140f19210` trace calls.
+  - Chain above verified (planner run 2026-12-10):
+    `find_callers.py 0x140f14660 0x140f144c0 0x140f34e30` ->
+    direct callers of `0x140f14660` at `0x140f011a0` and
+    `0x140f013af`, both inside `0x140f00f40` (probe-run-5 frame
+    `+0xf011a5` is the return from site `0x140f011a0`); sole caller
+    of `0x140f144c0` is inside `0x140f14660` (`0x140f149be`);
+    `0x140f34e30` callers `0x140f147ec` (inside `0x140f14660`) +
+    `0x140f14a5c`/`0x140f14b4b` (next function). Neither
+    `0x140f144c0` nor `0x140f34e30` is preserved elsewhere
+    (grep of `notes/kick-decomp/` + game-folder `kick*.c` empty
+    outside `kick5e3c.c`). The next decompile after 5e-3d is
+    `0x140f00f40` focused on call site `0x140f011a0` — planner
+    writes that task at the 5e-3d checkpoint, not this task.
+
+### Task 5e-3d: Finish the `0x140f14660` routing record from the preserved decompile (analysis only, no new decompile)
+
+- [ ] Status: not done
+- **Depends on:** Task 5e-3c checkpoint review directly above (ticked
+  2026-12-10). The whole function is already preserved at
+  `notes/kick-decomp/kick5e3c.c` (133 lines) — read that file only.
+  Do not run the decompiler, do not edit `targets.txt`, do not
+  decompile any callee (`0x140f144c0`, `0x140f34e30`, `0x140f006f0`,
+  `0x140f01250`, `func_0x000140e31090`) in this task.
+- **Facts already established — do not re-derive:**
+  - `0x140f14660` = `TComm_Provider_RL::SendP2PPacketRawMemCopy`
+    (format strings decoded in the checkpoint review above):
+    param_2 = station id, param_3 = packet data, param_4 = length,
+    param_6 = flag byte. The 5e-3c stop at the entry trace log
+    answered none of the routing questions below.
+  - Unconditional `FUN_140f19210` trace calls are NOT stop points
+    in this task (that stop rule is what ended 5e-3c early).
+- **Files (exact; nothing else):**
+  1. `D:\aoe2lan-repo\notes\kick-log.md` (append: section
+     `## Task 5e-3d — 0x140f14660 routing`)
+  2. `D:\aoe2lan-repo\PLAN-KICK.md` (edit: this task's Status bullet only)
+
+  Do not edit any `*.c`, `targets.txt`, or server reply.
+- **What to do:**
+  1. Read `notes/kick-decomp/kick5e3c.c` in full. Under
+     `## Task 5e-3d — 0x140f14660 routing`, record these five lines,
+     quoting the decompile verbatim for every value (line numbers
+     below are from the preserved file at `138227b`; if a line
+     differs, quote what is actually there and note the difference):
+     - `STATION-BRANCH:` the condition `if (1 < param_2 + 3U)` and
+       what each param_2 class does — param_2 == -1 (log at
+       `0x1432854c8`), param_2 == -2 (`code_r0x000140f1479c` path,
+       vtable `+0x20` call), param_2 == -3 (log at `0x143285508`,
+       `SendBroadcast()`), param_2 >= 0 (lookup path). Quote each
+       condition/call exactly as decompiled.
+     - `LOOKUP-DROP:` the station lookup `iVar3 =
+       (**(code **)(*plVar4 + 0x30))(plVar4,param_2,&lStack_148);`
+       (plVar4 from singleton `func_0x0001402ab8a0()` via vtable
+       `+0x108`) and the drop path: quote `uStack_198 = iVar3 == 0;`
+       and the `goto code_r0x000140f1479c` vs the cleanup-and-return
+       path (`FUN_1402a9210`/`FUN_1402a9ba0`/`FUN_1402a9650` then
+       `goto code_r0x000140f149fa`). State in one clause which
+       iVar3 value drops the send.
+     - `MSG-BUILD:` quote `FUN_140f34e30(&uStack_170,param_3,param_4,1);`
+       and `lVar5 = (**(code **)(*plVar4 + 0x40))(plVar4);` —
+       unresolved: the identities of `FUN_140f34e30` and of the
+       `+0x108`/`+0x40` singleton call (grep `140f34e30` in
+       `notes/kick-decomp/` first; expected: only `kick5e3c.c`).
+       Do not guess what lVar5 is, except quoting the later
+       comparison it feeds (next line).
+     - `SELF-OR-FORWARD:` quote `if (lStack_148 == lVar5)` and the
+       forward at `code_r0x000140f14895`: `lVar7 =
+       func_0x000140f006f0(param_1[0x58a],plVar4);`,
+       `pcVar1 = *(code **)(*param_1 + 0x178);`, `uVar6 =
+       func_0x000140f01250(lVar7);`, `(*pcVar1)(param_1,uVar6,
+       param_3,param_4);`. Then quote the else path: the
+       singleton vtable `+0x18` call with `&uStack_170` and
+       `lStack_148`, the log at `0x143285550`, and
+       `if (bVar2 != 0) goto code_r0x000140f14996;` — state which
+       bVar2 value falls through to cleanup-and-return.
+     - `TAIL-GATE:` quote the `code_r0x000140f14996` condition
+       `((param_6 != '\0') && (*(int *)(lRam00000001443552b8 + 0xa8) != 2)) && (lVar5 != -1)`
+       and the call `FUN_140f144c0(param_1,&uStack_170);` it gates.
+       unresolved: identity of `FUN_140f144c0` and of the
+       `lRam00000001443552b8 + 0xa8` field (grep `140f144c0` in
+       `notes/kick-decomp/` first; expected: only `kick5e3c.c`).
+  2. Add one final line under the same section:
+     `CLASS2: <one word> — <one sentence naming the branch>` where
+     the word is `GENERIC-ROUTER` if every branch above is station
+     routing, lookup-failure drop, self-check, or a pass-through
+     guard (no branch reads the packet data bytes `*param_3`, the
+     length param_4, or the flag param_6 except the TAIL-GATE
+     param_6 guard quoted above), or `DECISION-CANDIDATE` if any
+     branch does read packet data/length/flag values beyond that
+     guard. Quote the deciding expression in the sentence.
+  3. Fill this task's **Proof** in `PLAN-KICK.md` (the five record
+     lines, the CLASS2 line, `git status --short` result), tick
+     this task's Status, then commit ONLY the two Files:
+     `git add notes/kick-log.md PLAN-KICK.md`;
+     `git commit -m "kick: task 5e-3d - 0x140f14660 routing record from preserved decompile"`;
+     `git push`. Do NOT run `sync.cmd`.
+  4. STOP. Do not decompile `0x140f00f40` (next task is planner-
+     written at the checkpoint below), do not decompile any callee
+     named above, do not start the game, do not edit code or
+     replies (`race_ids` / `statGroup_ids` stay untouched), do not
+     write any `VERDICT2:` line, do not tick the checkpoint below.
+- **Gotchas:** (1) The entry trace and the three later
+  `FUN_140f19210` logs (formats `0x1432854c8`/`0x143285508`/
+  `0x143285550`) are routing traces, not decisions — quote them
+  only where the five record lines ask. (2) Ghidra types here are
+  unreliable (`param_3` as `char *`, `plVar4` casts,
+  `lRam00000001443552b8`): quote expressions exactly and mark
+  identities `unresolved:` instead of inventing names. (3) The
+  `goto` labels (`code_r0x000140f1479c`, `code_r0x000140f14895`,
+  `code_r0x000140f14996`, `code_r0x000140f149fa`) are the control
+  flow — follow them, do not read the file as straight-line code.
+- **Tests required:** none (analysis only; no code changed, no new
+  decompile). No build, no `srvclient.py`, no game run.
+- **Done when:**
+  - `grep -n "STATION-BRANCH:\|LOOKUP-DROP:\|MSG-BUILD:\|SELF-OR-FORWARD:\|TAIL-GATE:\|CLASS2:" notes/kick-log.md`
+    → six lines in the `## Task 5e-3d — 0x140f14660 routing`
+    section, each quoting decompile verbatim.
+  - `git status --short` → empty after the step-3 commit and push.
+  - No `VERDICT2:` line written; checkpoint below not ticked.
+- **Proof:** (executor fills in)
+
+- [ ] Checkpoint: planner reads the five routing lines + `CLASS2:`
+  before writing the `0x140f00f40` decompile task (call site
+  `0x140f011a0`) or any 5e-4 work.
 
 ### Task 5e-4: VERDICT2 + single fix + live verify (only with a measured line from 5e-2, 5e-3, 5e-3b, or 5e-3c)
 
