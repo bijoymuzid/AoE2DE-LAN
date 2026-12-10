@@ -2157,8 +2157,8 @@ static volatile LONG g_AdvLock;
 // kicked him at 10.4 s every session (lanhook-240-3353917 t=126.569 NEWPEER ->
 // t=136.942 KICKSEND, cand=2 with the REAL profileID served and still kicked).
 // peerAdd carries the real profile_ids; remember them and emit them.
-static char g_Peers[8][24];
-static volatile LONG g_PeerN;
+char g_Peers[8][24];
+volatile LONG g_PeerN;
 static void adv_store(const char *body) {
     if (!body) return;
     while (InterlockedCompareExchange(&g_AdvLock, 1, 0)) Sleep(1);
@@ -2540,7 +2540,7 @@ static void route(TLSSES *t, const char *method, const char *path,
           bs(&sb, "hostid="); bnum(&sb, ids.profileId);
           bs(&sb, "&sessionID="); bs(&sb, sid);
           bs(&sb, "&description=");
-          if (sb.p) build_host_reply(&resp, sb.p, rov, rgv, !rov);
+          if (sb.p) build_host_reply(&resp, sb.p, rov, rgv, 0);
           // log the synthetic body: it carries both numbers that matter
           { char lb[160]; int i = 0; const char *m = "JOIN: ";
             while (*m) lb[i++] = *m++;
@@ -2692,7 +2692,10 @@ static void route(TLSSES *t, const char *method, const char *path,
                             bs(&resp, "\"Player "); bs(&resp, idb); bs(&resp, "\",");
                             bs(&resp, "\"Player "); bs(&resp, idb); bs(&resp, "\","); }
                 bs(&resp, "\"\",");              // clanName
-                if (isme) bnum(&resp, mine.statId); else bs(&resp, idb);
+                if (isme) bnum(&resp, mine.statId);
+                else { DWORD64 pid = 0;
+                       for (int q = 0; idb[q]; q++) pid = pid * 10 + (DWORD64)(idb[q] - '0');
+                       bnum(&resp, 1000000ULL + (pid % 900000000ULL)); }
                 bs(&resp, ",0,1,2,null,");      // xp, level, leaderboardRegionID, banInfo
                 bs(&resp, "\""); bs(&resp, isme ? mine.platformUser : idb); bs(&resp, "\",");
                 bs(&resp, "3,[]]");             // accountType=steam, linkedPlatformAccounts

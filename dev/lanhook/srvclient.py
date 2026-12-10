@@ -127,6 +127,11 @@ h = 0xcbf29ce484222325
 for c in b"aoe2lan:TestPlayer":
     h ^= c
     h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+# mk_ids() salts with the machine name (same-alias machines must differ);
+# srvtest runs on this machine, so the salt is our own hostname.
+for c in socket.gethostname().encode():
+    h ^= c
+    h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
 h &= 0x7FFFFFFFFFFFFFFF   # signed int64 on the wire
 chk(pi["id"] == h, f"profileID mismatch: got {pi['id']} want {h}")
 
@@ -422,7 +427,7 @@ def fnv1a64(s):
     for c in s.encode():
         h = ((h ^ c) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
     return h
-MY_ID = fnv1a64("aoe2lan:TestPlayer") & 0x7FFFFFFFFFFFFFFF
+MY_ID = fnv1a64("aoe2lan:TestPlayer" + socket.gethostname()) & 0x7FFFFFFFFFFFFFFF
 # the expect-100 test above logs in with a body that carries no alias=, which
 # clears the shim's stored alias; log in again as TestPlayer first so the join
 # member is the profile this shim really served.
@@ -649,6 +654,33 @@ for pth, body in (("/game/party/peerAdd",
     if isinstance(pr, dict):
         chk(pr.get("result") == 0, f"{pth} result {pr.get('result')!r}")
     print(f"  {pth} reply: {pr}")
+
+# ---- PLAN-KICK Task 4: getProfileName for a non-host id must return a
+# personalStatGroupID derived from that id (1000000 + id % 900000000, as
+# mk_ids does), NOT the profileID itself.
+other_id = 2949963597078017023
+want_stat = 1000000 + (other_id % 900000000)
+gsock = ctx.wrap_socket(socket.create_connection(("127.0.0.1", PORT), timeout=10),
+                        server_hostname=HOST)
+gsock.sendall((f"GET /game/account/getProfileName?profileIDs=[{other_id}] HTTP/1.1\r\n"
+               f"Host: {HOST}\r\nConnection: close\r\n\r\n").encode())
+gr = b""
+while True:
+    d = gsock.recv(65536)
+    if not d:
+        break
+    gr += d
+gsock.close()
+_, _, gp = gr.partition(b"\r\n\r\n")
+gd = json.loads(gp) if gp else None
+chk(isinstance(gd, list) and len(gd) == 2 and isinstance(gd[1], list) and len(gd[1]) == 1,
+    f"getProfileName reply must be [0,[row]], got {str(gd)[:60]}")
+if isinstance(gd, list) and len(gd) == 2 and isinstance(gd[1], list) and gd[1]:
+    row = gd[1][0]
+    chk(row[1] == other_id, f"getProfileName row id {row[1]!r}, want {other_id}")
+    chk(row[7] == want_stat, f"personalStatGroupID {row[7]!r}, want {want_stat}")
+    chk(row[7] != other_id, "personalStatGroupID must not equal profileID")
+    print(f"  getProfileName non-host: personalStatGroupID={row[7]} (want {want_stat})")
 
 print("PASS" if ok else "FAILED")
 sys.exit(0 if ok else 1)
