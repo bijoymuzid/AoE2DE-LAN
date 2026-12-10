@@ -1551,3 +1551,41 @@ stop here: no further tracing this loop, and no VERDICT2/fix is
 available from this thunk alone. Next loop needs the planner to
 pick the step above `0x1404da210` (observed live returns above it:
 `0x1404d9a10`, `0x140f14660`, `0x140f00f40`, `0x140a1c5b0`).
+
+#### Executor note after 5e-3 (2026-12-10, chat recommendation, for planner)
+
+Not written to PLAN-KICK.md by the executor — deciding the next task
+is planner work. Recorded here only so the recommendation is not
+lost. No decompile of `0x1404d9a10` has been run yet.
+
+Facts from already-preserved decompiles (`notes/kick-decomp/`, no new
+tracing this step):
+- `FUN_1404da210` was already present in `kickda360.c` (5e trace
+  batch, alongside `FUN_1404da360` and `FUN_1404da2a0`); the
+  `kick5e3.c` copy is a duplicate. Check preserved files before any
+  future decompile.
+- Adapter family in the same cluster: `FUN_1404da190` calls
+  `FUN_1404d9da0(param_1,param_3,&local)` then
+  `FUN_1402ca930(param_2,0,uVar1,param_3,param_4,param_5)` with
+  `uVar1` computed (0..3) from two bytes of the `4d9da0` result
+  struct; `FUN_1404da210` forwards via `param_1` vtable `+0x58`
+  with `param_3` getter results (`+0x00` u64, `+0x08` u16,
+  `+0x10` u8); `FUN_1404da2a0` branches on that `+0x10` getter
+  (`-5` / `-2`) before forwarding via vtable `+0x68`;
+  `FUN_1404da360` forwards via vtable `+0x50`.
+  `FUN_1404d9da0` scans a linked list at `param_1+8` for an entry
+  whose byte at `+0x10` equals its char argument.
+
+Proposed next single step (planner to approve / rewrite as a task):
+decompile ONLY `0x1404d9a10` (next observed live return above
+`0x1404da210`, frame `+0x4d9b11`), read only up to its first
+logging call or branch toward a send/disconnect, and record
+(a) the list/object fields it scans and compares (`+0x98` in the
+KICKCODE snippet), (b) what it passes as the message object
+(`param_3` getters `+0x00/+0x08/+0x10`) into the adapter call, and
+(c) any branch condition. Stop there. If it is a generic
+dispatcher with no decision of its own, the planner step after
+that should be static `find_callers.py` on the adapter cluster
+instead of further stack walking. No game run, no code edit, and
+no reply-field change (`race_ids`/`statGroup_ids` included) until
+a measured decision field + writer exist (VERDICT2, Task 5e-4).
