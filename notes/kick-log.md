@@ -1589,3 +1589,9 @@ that should be static `find_callers.py` on the adapter cluster
 instead of further stack walking. No game run, no code edit, and
 no reply-field change (`race_ids`/`statGroup_ids` included) until
 a measured decision field + writer exist (VERDICT2, Task 5e-4).
+
+## Task 5e-3b — 0x1404d9a10
+SCANNED: `lVar8 = _DAT_144c9e5f0 + 0xda8;` (lock object passed to `_Mtx_lock(lVar8)`); `*(int *)(lVar6 + 0xdf4) == 0x7fffffff` with `lVar6 = _DAT_144c9e5f0;`; `*(undefined8 *)(_DAT_144c9e5f0 + 0x1870)` (default-object argument when `param_4 == -1`); list start `*(longlong **)(*(longlong *)(_DAT_144c9e5f0 + 0x1880) + 0x70)`, list end `*(longlong **)(*(longlong *)(_DAT_144c9e5f0 + 0x1880) + 0x78)`, step `plVar7 = plVar7 + 2`, entry `lVar6 = *plVar7;`, compared `*(longlong *)(lVar6 + 0x198) == param_4`
+PASSED: `bVar3 = (**(code **)(*param_1 + 0x50))(param_1,lVar6,param_2,param_3,lVar9,uVar10);` — `lVar6` is the found/default object as the 2nd argument, `param_2` and `param_3` passed unchanged, `lVar9 = lVar8;`, `uVar10 = 0;`; unresolved: `param_3` getter fields `+0x00`/`+0x08`/`+0x10` — no such getter expression on `param_3` appears in this decompile before the forward; unresolved: `(**(code **)(*param_1 + 0x50))` target name/VA as decompiled
+STOP-POINT: `if ((lVar6 == 0) || (iVar4 = FUN_1402c62a0(lVar6), iVar4 == 1)) {` gating the forward `bVar3 = (**(code **)(*param_1 + 0x50))(param_1,lVar6,param_2,param_3,lVar9,uVar10);` then `_Mtx_unlock(lVar8);` / `return (ulonglong)bVar3;` — no logging call before this forward, and this gate condition reads `lVar6` / `FUN_1402c62a0(lVar6)`, no offset-field expression from SCANNED; unresolved: `FUN_1402c62a0(lVar6)`
+CLASS: GENERIC-DISPATCHER

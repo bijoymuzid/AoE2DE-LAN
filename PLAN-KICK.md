@@ -618,7 +618,7 @@ Corrections to the Verified facts table above (do not re-derive):
 
 ### Task 5e-3b: Decompile only `0x1404d9a10`, read to its first branch (analysis only)
 
-- [ ] Status: not done
+- [x] Status: done (decompiled only `0x1404d9a10` to first forward/gate, `CLASS: GENERIC-DISPATCHER` in `notes/kick-log.md` `## Task 5e-3b — 0x1404d9a10`, stop per plan)
 - **Depends on:** Task 5e-3 (done, `7147408`) and the executor note after
   5e-3 (`5d500a4`, `notes/kick-log.md` section `#### Executor note after 5e-3`).
   This task is that note, rewritten as a planner task: one function, one
