@@ -468,7 +468,15 @@ the kick, skip to Task 6.
 - **Done when:** `notes/kick-log.md` `## Probe run 4` contains the
   candidate/real lines from the host kick, or an explicit
   `0 candidates` record.
-- **Proof:** (executor fills in)
+- **Proof:** 2026-12-10 (code + offline only; live pending host).
+  KICKCAND stack scan added in `iathook.c` after the KICKPEER block
+  (cap 8, HC_TRY reads, `g_KickProbe<=16` unchanged, no KICKREAL —
+  5c found no global). Windows `build.cmd` -> `=== build ok ===`;
+  `srvtest.exe 110` + `python srvclient.py` -> `PASS` exit 0 (all
+  cases). Windows DLL 287744 B md5 `087c1a006b00245c0e20e5412ae85253`
+  is NOT the host build. Live host build/deploy/join + `## Probe run 4`
+  still required — Status intentionally left unticked. Details in
+  `notes/kick-log.md` `## Task 5d — probe code added`.
 
 ## Task 5e: Fix the input that feeds the real failing field, then re-verify
 

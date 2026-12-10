@@ -381,3 +381,38 @@ Task 5c done except the host-log timeline above, which needs the host
 log file. No DLL built/deployed, no `srvclient.py` run (analysis only,
 per plan).
 
+
+## Task 5d — probe code added (live run pending host)
+
+Code change (this machine): `dev/lanhook/iathook.c`, inside the existing
+`KICKSEND` block in `Hook_send`, immediately after the KICKPEER block.
+Existing KICKPEER dump unchanged. Added heuristic `KICKCAND` stack scan
+(labelled heuristic in comments): from `&anchor` to
+`min(sbase-8, anchor+0x4000)`, step 8, accept qword `cand` only if every
+read (inside `HC_TRY`) passes: `cand` nonzero and `< base`,
+u16 `+0x38` in 0..16, i32 `+0x100` in {0,1}, qword `+0x40` nonzero with
+low word != `+0x38` value. Cap 8, exact-duplicate pointers skipped.
+Line per candidate: `KICKCAND ptr=... f38=... i48=... i4c=...
+i100=... f0=... raw40..4f=<16 hex @+0x40> rawf0=<16 hex @+0xf0>`
+via existing `hput`/`dput`/`iput_i32`. No KICKREAL branch (Task 5c
+found no global for param_2; factory heap object in ctx list).
+`g_KickProbe <= 16` unchanged. Expected real candidate from Task 5c:
+f38=6, i100=0, +0x40 = send-queue buffer, +0x54 qSize = 0xffff.
+
+Offline proof (this machine, 2026-12-10): Windows `build.cmd` ->
+`=== build ok ===` (pre-existing warnings only); `srvtest.exe 110` +
+`python srvclient.py` -> `PASS` (exit 0, all cases incl.
+`getProfileName non-host: personalStatGroupID=79017023 (want 79017023)`).
+Windows-built DLL here: 287744 B, md5
+`087c1a006b00245c0e20e5412ae85253` — **not** the host build; the live
+run must use a host `./build.sh` build (md5 will differ).
+
+**Live portion NOT done here** (needs the Linux host + both games):
+host `./build.sh` (note md5) -> deploy to both machines, games quit
+first, old DLL aside, md5 verified on joiner -> host game restart ->
+joiner restart -> join -> host log watch
+`grep -E "KICKSEND|KICKPEER|KICKCAND|EVENT_NEWPEER" logs/lanhook-*.log`.
+Paste the `KICKSEND` + `KICKCAND` lines here under `## Probe run 4`
+(or record explicit `0 candidates`). Task 5d Status stays unticked
+in PLAN-KICK.md until that live run is captured.
+

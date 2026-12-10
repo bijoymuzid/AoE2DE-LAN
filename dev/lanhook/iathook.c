@@ -1003,6 +1003,64 @@ int WINAPI Hook_send(SOCKT s, const char *buf, int len, int flags) {
                 }
             }
         }
+        // PLAN-KICK Task 5d: heuristic stack scan for the real Socks peer
+        // (param_2 of PacketBegin/PacketSend/PacketEnd). Task 5c: heap struct
+        // 0x168 from FUN_14063b310; +0x38 state, +0x40 send-queue buf ptr,
+        // +0x48 qLen, +0x4c qStart, +0xf0 socket id, +0x100 mode (0=TCP).
+        // At the kick stack the peer is expected mode 0 / state 6.
+        if (sbase) {
+            DWORD64 hi = sbase - 8;
+            DWORD64 lim = (DWORD64)&anchor + 0x4000;
+            if (lim < hi) hi = lim;
+            DWORD64 seen[8]; int nseen = 0;
+            for (DWORD64 *p = &anchor; (DWORD64)p <= hi && nseen < 8; p++) {
+                DWORD64 cand = 0;
+                HC_TRY cand = HC_RD64((DWORD64)p); } __except (EXCEPTION_EXECUTE_HANDLER) { continue; }
+                if (!cand || cand >= base) continue;
+                int dup = 0;
+                for (int s2 = 0; s2 < nseen; s2++) if (seen[s2] == cand) { dup = 1; break; }
+                if (dup) continue;
+                WORD f38 = 0; int i48 = 0, i4c = 0, i100 = 0, f0 = 0; DWORD64 q40 = 0; int ok = 0;
+                HC_TRY
+                    f38 = HC_RD16((cand + 0x38));
+                    i100 = (int)HC_RD32((cand + 0x100));
+                    q40 = HC_RD64((cand + 0x40));
+                    i48 = (int)HC_RD32((cand + 0x48));
+                    i4c = (int)HC_RD32((cand + 0x4c));
+                    f0 = (int)HC_RD32((cand + 0xf0));
+                    ok = 1;
+                } __except (EXCEPTION_EXECUTE_HANDLER) { ok = 0; }
+                if (!ok) continue;
+                if (f38 > 16) continue;
+                if (i100 != 0 && i100 != 1) continue;
+                if (!q40 || (WORD)q40 == f38) continue;
+                seen[nseen++] = cand;
+                { char kb[240]; int ki = 0;
+                  ki = bsput_i(kb, ki, "KICKCAND ptr="); ki = hput(kb, ki, cand);
+                  ki = bsput_i(kb, ki, " f38="); ki = dput(kb, ki, f38);
+                  ki = bsput_i(kb, ki, " i48="); ki = iput_i32(kb, ki, i48);
+                  ki = bsput_i(kb, ki, " i4c="); ki = iput_i32(kb, ki, i4c);
+                  ki = bsput_i(kb, ki, " i100="); ki = iput_i32(kb, ki, i100);
+                  ki = bsput_i(kb, ki, " f0="); ki = iput_i32(kb, ki, f0);
+                  ki = bsput_i(kb, ki, " raw40..4f=");
+                  HC_TRY
+                      for (int q = 0; q < 16 && ki < (int)sizeof kb - 4; q++) {
+                          unsigned c = HC_RD8((cand + 0x40 + q));
+                          kb[ki++] = "0123456789abcdef"[c >> 4];
+                          kb[ki++] = "0123456789abcdef"[c & 15];
+                      }
+                  } __except (EXCEPTION_EXECUTE_HANDLER) { kb[ki++] = '?'; }
+                  ki = bsput_i(kb, ki, " rawf0=");
+                  HC_TRY
+                      for (int q = 0; q < 16 && ki < (int)sizeof kb - 4; q++) {
+                          unsigned c = HC_RD8((cand + 0xf0 + q));
+                          kb[ki++] = "0123456789abcdef"[c >> 4];
+                          kb[ki++] = "0123456789abcdef"[c & 15];
+                      }
+                  } __except (EXCEPTION_EXECUTE_HANDLER) { kb[ki++] = '?'; }
+                  kb[ki] = 0; log_line(kb); }
+            }
+        }
         // dump runtime-decrypted code around each captured frame (disk is packed)
         for (int q3 = 0; q3 < nfr; q3++) {
             DWORD64 a = frames[q3];
