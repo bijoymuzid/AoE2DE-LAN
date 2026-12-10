@@ -16,7 +16,7 @@ fails** and fixes the *input* to that check. It does not patch game code.
 - Tasks 1, 2, 3, 4, 5, 5b: done. Task 6: BLOCKED. Every live join (REL=2/3/4,
   Task 4 build, probe runs 1–3) was kicked **10.37–10.4 s after
   `EVENT_NEWPEER`**. Evidence: `D:\aoe2lan-repo\notes\kick-log.md`.
-- Repo `D:\aoe2lan-repo` clean at `3d2b585` (2026-12-10 checkpoint
+- Repo `D:\aoe2lan-repo` clean at `1e4a2fc` (2026-12-10 checkpoint
   review; `main...origin/main` 0/0); joiner `dbghelp.dll` md5
   `2dae060b4475296f53199e20d392c8fd` (281088 B, measured on the joiner
   2026-12-10) — no drift since the probe-run-5 deploy.
@@ -41,16 +41,17 @@ fails** and fixes the *input* to that check. It does not patch game code.
   grow via `0x140797050`; returns 0 when growth fails), not a dispatcher.
 - Task 4 fix (`personalStatGroupID` for non-host rows): keep it,
   `srvclient.py` PASS depends on it, but it did **not** stop the kick.
-- Tasks 5e-1, 5e-2, 5e-3, 5e-3b, 5e-3c, 5e-3d: done (`3d2b585`).
-  Checkpoint after 5e-3d REVIEWED 2026-12-10 and ticked (see
-  checkpoint review under Task 5e-3d): `0x140f14660` routing pinned
-  (`CLASS2: GENERIC-ROUTER`); correction — caller site
-  `0x140f013af` belongs to the 41-byte wrapper `0x140f01390`, not
-  `0x140f00f40`. Next: Task 5e-3e below — decompile only
-  `0x140f00f40`, read to call site `0x140f011a0`, stop — then a
-  planner checkpoint, then 5e-4 only with a measured decision
-  field, then Task 6. Do not run Task 6 until a join survives
-  120 s with no host `KICKSEND`.
+- Tasks 5e-1, 5e-2, 5e-3, 5e-3b, 5e-3c, 5e-3d, 5e-3e: done
+  (`1e4a2fc`). Checkpoint after 5e-3e REVIEWED 2026-12-10 and
+  ticked (see checkpoint review under Task 5e-3e): `0x140f00f40`
+  is the flush+serialize wrapper (`CLASS3: GENERIC-DISPATCHER`,
+  refined); its direct callers are `0x140f1a900` (site
+  `0x140f1aaf5`), `0x140f1ae60` (site `0x140f1af32`), and
+  `0x140f01340` (site `0x140f01379`). Next: Task 5e-3f below —
+  decompile only `0x140f1a900`, read to flush call site
+  `0x140f1aaf5`, stop — then a planner checkpoint, then 5e-4 only
+  with a measured decision field, then Task 6. Do not run Task 6
+  until a join survives 120 s with no host `KICKSEND`.
 - **Premise correction 2026-12-10 (Task 5e trace):** the 31-byte packet is a
   type-9 `SendData` packet (5-byte all-zero data), NOT a RemovePeer/reason-1000
   packet — the Verified facts row below is wrong on that point. No host run
@@ -1233,9 +1234,194 @@ Corrections to the Verified facts table above (do not re-derive):
   - No `VERDICT2:` line written; checkpoint below not ticked.
 - **Proof:** 2026-12-10, analysis only (no tests required by plan; no build, no `srvclient.py`, no game run, no code/reply edits). Step 1 grep `140f00f40` in `notes/kick-decomp/` + game-folder `kick*.c` -> no match (exit 1), so steps 2-3 ran. `python notes/pdata_bounds.py 0x140f00f40` -> `VA 0x140f00f40 in function 0x140f00f40..0x140f011f4 (size 692)  CLEAN-CHECK: gametext.bin offset 0xefff40 len 692`; `python notes/pdata_bounds.py 0x140f011a0` -> `VA 0x140f011a0 in function 0x140f00f40..0x140f011f4 (size 692)  CLEAN-CHECK: gametext.bin offset 0xefff40 len 692`. Decompiler -> `wrote 1 functions to D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3e.c`. Exactly one `FUN_140f14660(` call in the decompile (`kick5e3e.c:164`), recorded to that call only, nothing past it recorded. Four record lines at `notes/kick-log.md:1620-1623` (`SCANNED:`/`CALLARGS:`/`PREBRANCH: none`/`CLASS3: GENERIC-DISPATCHER` in `## Task 5e-3e — 0x140f00f40`), every backtick-quoted expression re-checked as a verbatim substring of `kick5e3e.c` (or the `kick5e3c.c:5-6` signature fragments); before `unresolved:` markers, greps for `140943450`/`1409905e0` in `notes/kick-decomp/` found no preserved definition and no `0x<va>` definition header exists there for any pre-call callee (`142d6e2b0`/`1402d7430`/`1402dd1a0`/`1402aa7d0`/`1402dd9f0`/`140943450`/`140a09bb0`/`140a09e50`/`1408fe0a0`/`1402beaf0`). Preserved copy `notes/kick-decomp/kick5e3e.c` md5 `8bbc23da72011672523c94c154a99f54`, byte-identical (`cmp` clean) to the game-folder copy; header at `kick5e3e.c:1`. `git status --short` -> empty after this commit and push; commit hash: this commit (`kick: task 5e-3e - decompile 0x140f00f40 to call site 0x140f011a0`, reported in executor reply). No `VERDICT2:` line written; checkpoint below not ticked.
 
-- [ ] Checkpoint: planner reads `SCANNED:` / `CALLARGS:` /
+- [x] Checkpoint: planner reads `SCANNED:` / `CALLARGS:` /
   `PREBRANCH:` / `CLASS3:` for `0x140f00f40` before any further
   decompile (including wrapper `0x140f01390`) or 5e-4 work.
+  REVIEWED 2026-12-10 — ticked with corrections:
+  - Done-when met: four lines at `notes/kick-log.md:1620-1623`,
+    exactly one `FUN_140f14660(` call in the decompile
+    (`kick5e3e.c:164`), `kick5e3e.c` md5
+    `8bbc23da72011672523c94c154a99f54` byte-identical in both
+    trees, committed `1e4a2fc`, repo clean/pushed, Proof filled
+    (both `pdata_bounds` lines + `wrote 1 functions`), no
+    `VERDICT2:`.
+  - Function identity (planner full read of preserved
+    `kick5e3e.c`): `0x140f00f40(param_1)` is a flush+serialize
+    wrapper. It copies the param_1 buffer (`+0x28` begin /
+    `+0x30` end) to a heap allocation, looks up
+    `plVar9 = FUN_140943450(func_0x0001409905e0(), 0x1441268f8)`;
+    if found, `(*pcVar5)(plVar9, puVar12 + 0x38, &puStack_1080,
+    &uStack_1058)` via vtable `+0x18` fills the local object at
+    `puStack_1080` (data begin `uStack_1070` / end `uStack_1068`);
+    if null, an error object is constructed instead
+    (`FUN_140a09bb0(..., 0x2f5)`) and execution still falls
+    through. Length `iVar14 = (int)uStack_1068 - (int)uStack_1070`,
+    station `*(param_1 + 0x10)`, provider `*(param_1 + 0x68)`,
+    then `FUN_140f14660(uVar4, uVar8, uStack_1070, iVar14)`.
+    Only 4 args are shown vs the 6-param signature at
+    `kick5e3c.c:5-6` — executor correctly left the arg5/arg6
+    mapping `unresolved:` (planner: param_5 is unused in the
+    `0x140f14660` body; param_6 is its tail-gate flag — mapping
+    to caller registers/stack args is not recovered, do not guess).
+  - `CLASS3: GENERIC-DISPATCHER` stands, reason refined:
+    `PREBRANCH: none` is literal for the call's own block (the
+    `*(puVar12 - 8) = &UNK_140f011a5;` line is an EH unwind-state
+    store for the call site, which is why the probe frame address
+    appears as a label). At function level the only early exit
+    before the call is buffer overflow
+    (`0x7fffffffffffffff < uVar13` -> `FUN_1402dd1a0()` + crash);
+    the empty-buffer branch (`uVar13 == 0`) and the lookup-null
+    branch both FALL THROUGH to the send. Minor SCANNED mislabel
+    (non-blocking): `puVar10 = *(undefined1 **)(puVar12 + 0x68)`
+    sits in the `*(puVar12 + 0x50) != 0` branch, not the
+    empty-buffer branch.
+  - Callers of the flush (planner `find_callers.py` run
+    2026-12-10): direct sites `0x140f01379` in `0x140f01340`
+    (70 B; sole direct caller of that wrapper at `0x140f1b650`
+    in `0x140f1b4e0..0x140f1b693`), `0x140f1aaf5` in
+    `0x140f1a900` (556 B, zero direct callers — vtable method),
+    `0x140f1af32` in `0x140f1ae60` (260 B, zero direct callers).
+    None preserved in either tree. Stack frames above `+0xf011a5`
+    in probe run 5 are stale slots — do not choose the next
+    function by stack order. Task 5e-3f decompiles `0x140f1a900`
+    (largest flush caller, TComm cluster) to its flush call.
+
+### Task 5e-3f: Decompile only `0x140f1a900`, read to flush call site `0x140f1aaf5` (analysis only)
+
+- [ ] Status: not done
+- **Depends on:** Task 5e-3e checkpoint review directly above (ticked
+  2026-12-10). `0x140f00f40(param_1)` is the flush+serialize wrapper
+  pinned there: param_1 fields `+0x10` = station, `+0x28/+0x30` =
+  buffer begin/end, `+0x68` = provider object. Do not re-derive it.
+- **Facts already established — do not re-derive:**
+  - Direct call site `0x140f1aaf5` (E8) calls `0x140f00f40` from
+    inside `0x140f1a900..0x140f1ab2c` (556 bytes; planner-verified
+    2026-12-10 with `pdata_bounds.py 0x140f1a900` and
+    `pdata_bounds.py 0x140f1aaf5`, both naming that function;
+    site offset `+0x1f5`). `find_callers.py 0x140f1a900` returns
+    ZERO direct callers (vtable method) — do not rerun it.
+  - Other flush callers, for later loops only — do not touch them
+    here: `0x140f1ae60` (site `0x140f1af32`, 260 B, zero direct
+    callers), `0x140f01340` (70 B, site `0x140f01379`; sole direct
+    caller site `0x140f1b650` in `0x140f1b4e0`), wrapper
+    `0x140f01390` (calls `0x140f14660` directly, not the flush).
+  - `0x140f1a900` prints ENCRYPTED (`clean_check.py`): analysis
+    only, no patch authorised (Arxan rule in Context). Not
+    preserved as of 2026-12-10 (grep of `notes/kick-decomp/` +
+    game-folder `dev/ghidra-dec/kick*.c` empty); step 1 re-checks.
+  - Unconditional `FUN_140f19210` trace logs and EH unwind-state
+    stores (`*(puVar12 + -8) = &UNK_...;` pattern from `kick5e3e.c`)
+    are NOT stop points or branches in this task.
+- **Files (exact; nothing else):**
+  1. `D:\Age of Empires II Definitive Edition\dev\ghidra-scripts\targets.txt`
+     (edit: overwrite, step 3)
+  2. `D:\Age of Empires II Definitive Edition\dev\ghidra-dec\kick5e3f.c`
+     (create, by decompiler only)
+  3. `D:\aoe2lan-repo\notes\kick-decomp\kick5e3f.c`
+     (create: byte-identical copy of 2)
+  4. `D:\aoe2lan-repo\notes\kick-log.md` (append: section
+     `## Task 5e-3f — 0x140f1a900`)
+  5. `D:\aoe2lan-repo\PLAN-KICK.md` (edit: this task's Status bullet only)
+
+  Do not edit `dev\lanhook\*.c`, any server reply, `kick5e3e.c`.
+- **What to do:**
+  1. Check preserved files first, from `D:\aoe2lan-repo`:
+     `grep -rn "140f1a900" notes/kick-decomp/ "/d/Age of Empires II Definitive Edition/dev/ghidra-dec/"kick*.c`
+     Expected: no match. If a match appears: STOP decompiling, name
+     the file and line in `notes/kick-log.md`, use that copy for
+     step 4, and skip steps 2–3.
+  2. Confirm bounds, from the game folder, run BOTH:
+     `python notes/pdata_bounds.py 0x140f1a900` and
+     `python notes/pdata_bounds.py 0x140f1aaf5` → each prints its
+     `VA <arg> in function 0x140f1a900..0x140f1ab2c (size 556)  CLEAN-CHECK: gametext.bin offset 0xf19900 len 556`
+     line (arg echoed per command). If either differs, STOP,
+     paste both actual outputs in `notes/kick-log.md`, and make
+     no `targets.txt` edit.
+  3. Overwrite `targets.txt` with exactly these two lines:
+     ```
+     @out D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3f.c
+     0x140f1a900
+     ```
+     Run `dev\ghidra-decomp.cmd` from the game folder with no
+     arguments (`addr=` args are ignored) → expect
+     `wrote 1 functions to D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3f.c`.
+     If the count is not 1, STOP and record the actual line; do
+     not add another VA.
+  4. Read the decompile from the function entry and STOP RECORDING
+     at the `FUN_140f00f40(...)` call (expected exactly one inside
+     this function — the `0x140f1aaf5` site; if the decompile shows
+     two, record both labelled `CALL-A:` / `CALL-B:` in decompile
+     order, stop at the first, and write
+     `unresolved: which call is site 0x140f1aaf5`). Do not record
+     past that call. Under `## Task 5e-3f — 0x140f1a900`, record
+     four lines, quoting decompile code verbatim:
+     - `SCANNED:` every object/list field read or compared before
+       the stop point — param name as decompiled, offset,
+       compared-value expression. Offsets from the decompile
+       only, not from probe-run-5 `KICKCODE` hex. Skip EH
+       unwind-state stores and trace-log calls in this list
+       (name the pattern once if present).
+     - `CALLARGS:` the `FUN_140f00f40(...)` call quoted verbatim
+       with every argument expression in decompiled order, plus
+       the verbatim line(s) that produce its argument —
+       specifically which object expression is passed (the flush's
+       param_1: `this`, `this + <offset>`, or a field read — quote
+       it, do not name the C++ type). For any indirect/unresolved
+       expression or callee, first grep `notes/kick-decomp/` for
+       its VA; if preserved, quote its identity/fields instead
+       of `unresolved:`.
+     - `PREBRANCH:` the last branch condition before the call that
+       guards reaching it (field, operator, constants, including
+       a callee whose preserved decompile reads the field),
+       quoted verbatim; OR, if the call is unconditional in its
+       block, `PREBRANCH: none` plus the three preceding code
+       lines quoted verbatim. Trace calls and EH state stores do
+       not count as branches — skip over them while reading.
+     - `CLASS4:` one word — `DECISION-CANDIDATE` (PREBRANCH reads
+       a packet, message, or session-input field other than
+       found/not-found and connected-state pass-through guards)
+       or `GENERIC-DISPATCHER` (call unconditional, or PREBRANCH
+       is only such a guard) — followed by ` — ` and the deciding
+       expression quoted verbatim.
+  5. Preserve and commit, from `D:\aoe2lan-repo`:
+     `cp "/d/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3f.c" notes/kick-decomp/kick5e3f.c`
+     (skip only if step 1 found a preserved copy);
+     `git add notes/kick-decomp/kick5e3f.c notes/kick-log.md PLAN-KICK.md`
+     (omit the kick5e3f.c path if skipped);
+     `git commit -m "kick: task 5e-3f - decompile 0x140f1a900 to call site 0x140f1aaf5"`;
+     `git push`. Do NOT run `sync.cmd` (5c proof: stale-copy clobber).
+  6. STOP. Do not decompile `0x140f1ae60`, `0x140f01340`,
+     `0x140f1b4e0`, wrapper `0x140f01390`, or any callee; do not
+     start the game; do not edit code or replies (`race_ids` /
+     `statGroup_ids` stay untouched); do not write `VERDICT2:`;
+     do not tick the checkpoint below.
+- **Gotchas:** (1) This function has zero direct callers (vtable
+  method) — stack frames above the flush in probe run 5 are stale
+  slots; do not use them to pick or justify functions in this
+  task, and do not rerun `find_callers.py` on `0x140f1a900`.
+  (2) Do not stop at entry trace logs or EH state stores (5e-3c/
+  5e-3e lessons), and do not record past the flush call.
+  (3) `KICKCODE` hex is raw bytes, not fields; Ghidra types are
+  unreliable — quote expressions exactly, mark identities
+  `unresolved:` after the preserved-file grep.
+- **Tests required:** none (analysis only; no code changed). No
+  build, no `srvclient.py`, no game run.
+- **Done when:**
+  - `grep -n "140f1a900" notes/kick-decomp/kick5e3f.c` → at least
+    the header line (or step-1 preserved path recorded instead).
+  - `grep -n "SCANNED:\|CALLARGS:\|PREBRANCH:\|CLASS4:" notes/kick-log.md`
+    → four new lines in `## Task 5e-3f — 0x140f1a900`, `CLASS4:`
+    value exactly `DECISION-CANDIDATE` or `GENERIC-DISPATCHER`.
+  - `git status --short` → empty after step-5 commit and push.
+  - No `VERDICT2:` line written; checkpoint below not ticked.
+- **Proof:** (executor fills in: both actual `pdata_bounds`
+  output lines including suffixes, decompiler `wrote 1 functions`
+  line, the four record lines, commit hash)
+
+- [ ] Checkpoint: planner reads `SCANNED:` / `CALLARGS:` /
+  `PREBRANCH:` / `CLASS4:` for `0x140f1a900` before any further
+  decompile (`0x140f1ae60`, `0x140f01340`, `0x140f1b4e0`, wrapper
+  `0x140f01390`) or 5e-4 work.
 
 ### Task 5e-4: VERDICT2 + single fix + live verify (only with a measured line from 5e-2, 5e-3, 5e-3b, or 5e-3c)
 
