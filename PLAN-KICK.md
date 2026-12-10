@@ -16,9 +16,9 @@ fails** and fixes the *input* to that check. It does not patch game code.
 - Tasks 1, 2, 3, 4, 5, 5b: done. Task 6: BLOCKED. Every live join (REL=2/3/4,
   Task 4 build, probe runs 1–3) was kicked **10.37–10.4 s after
   `EVENT_NEWPEER`**. Evidence: `D:\aoe2lan-repo\notes\kick-log.md`.
-- Repo `D:\aoe2lan-repo` clean at `00f0699` (2026-12-10 checkpoint
-  review round 3 APPROVED; `main...origin/main` 0/0 at that commit,
-  this tick committed and pushed on top);
+- Repo `D:\aoe2lan-repo` clean at `a9850a6` (2026-12-10 final
+  verification; review round 4 APPROVED; `main...origin/main` 0/0
+  at that commit, this tick committed and pushed on top);
   joiner `dbghelp.dll` md5
   `2dae060b4475296f53199e20d392c8fd` (281088 B, measured on the joiner
   2026-12-10) — no drift since the probe-run-5 deploy.
@@ -69,8 +69,12 @@ fails** and fixes the *input* to that check. It does not patch game code.
   `FUN_140f01340(puVar3,param_2,param_3);` only when the
   indirect result `cVar2` (via `param_1[0x58b]` slot +8) is
   non-zero (`CLASS7: GENERIC-DISPATCHER`). No packet, message,
-  or session-input field is read in `PREBRANCH:`. Next: final
-  verification (Task 3 in game-folder `PLAN.md`), then 5e-4
+  or session-input field is read in `PREBRANCH:`. Final
+  verification done (`a9850a6`, review round 4 APPROVED
+  2026-12-10; reviewer reran test-all twice plus a
+  `TZ=America/Los_Angeles` run (`PASS`, exit 0, no
+  flakiness) and `build.cmd` (`=== build ok ===`, exit 0,
+  baseline C4739/C4090 only), tree clean). Next: 5e-4
   only with a measured decision field from an earlier task
   (5e-3i supplies none), then Task 6. Do not run Task 6 until
   a join survives 120 s with no host `KICKSEND`.
