@@ -1714,7 +1714,7 @@ Corrections to the Verified facts table above (do not re-derive):
 
 ### Task 5e-3h: Decompile only `0x140f01340`, read to flush call site `0x140f01379` (analysis only)
 
-- [ ] Status: not done
+- [x] Status: done (decompiled only `0x140f01340` to the `FUN_140f00f40` call, `CLASS6: GENERIC-DISPATCHER` in `notes/kick-log.md` `## Task 5e-3h — 0x140f01340`, stop per plan)
 - **Depends on:** Task 5e-3g checkpoint review directly above
   (ticked 2026-12-10). `0x140f1ae60` =
   `TComm_Provider_RL::findOrInitiateP2PConnection`
@@ -1892,10 +1892,7 @@ Corrections to the Verified facts table above (do not re-derive):
     and push.
   - No new `VERDICT2:` line in the 5e-3h section;
     checkpoint below not ticked.
-- **Proof:** (executor fills in: both actual
-  `pdata_bounds` output lines including suffixes,
-  decompiler `wrote 1 functions` line, the four record
-  lines, commit hash)
+- **Proof:** `VA 0x140f01340 in function 0x140f01340..0x140f01386 (size 70)  CLEAN-CHECK: gametext.bin offset 0xf00340 len 70`; `VA 0x140f01379 in function 0x140f01340..0x140f01386 (size 70)  CLEAN-CHECK: gametext.bin offset 0xf00340 len 70`; `wrote 1 functions to D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3h.c`; flush-call count `1`; record lines `SCANNED:`/`CALLARGS:`/`PREBRANCH:`/`CLASS6:` at `notes/kick-log.md:1638-1641` under `## Task 5e-3h — 0x140f01340` (`notes/kick-log.md:1637`); md5 `75578c4c32155e745dc9364f001ac112` for both `D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3h.c` and `notes/kick-decomp/kick5e3h.c` (`cmp` clean)
 
 - [ ] Checkpoint: planner reads `SCANNED:` / `CALLARGS:` /
   `PREBRANCH:` / `CLASS6:` for `0x140f01340` before any
