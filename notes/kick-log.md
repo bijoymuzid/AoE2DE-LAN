@@ -416,3 +416,70 @@ Paste the `KICKSEND` + `KICKCAND` lines here under `## Probe run 4`
 (or record explicit `0 candidates`). Task 5d Status stays unticked
 in PLAN-KICK.md until that live run is captured.
 
+
+## Probe run 4
+
+Task 5d live run, Linux host 2026-12-10. Same DLL both machines:
+287744 B Windows build was NOT used; host `./build.sh` build
+281088 bytes, md5 `25482ce2a2c15b54b41ae5f5a98bbcb3` (contains
+`KICKCAND`), served to the joiner and installed there with the game
+quit (old probe-run-3 DLL backed up joiner-side). Host log
+`logs/lanhook-244-13778138.log` (host-side; lines below are the
+friend/host operator's verbatim grep output pasted into this log —
+the full host log file itself is still only on the host).
+
+Kick 10.377 s after Bijoy's `EVENT_NEWPEER` (116.340 − 105.963) —
+same ~10.4 s as every run before. (An earlier `EVENT_NEWPEER`
+a0=1 at t=37.985 s is not Bijoy's join; his is a0=2 at t=105.963 s,
+matching runs 1–3.)
+
+```
+[t=37.985s] rlink INFO: "WorldwideAdvertisementService::Process - EVENT_NEWPEER" a0=0x0000000000000001 a1=0x0000000000000011 a2=0x000000000000000f a3=0x0000000053b61400
+[t=105.963s] rlink INFO: "WorldwideAdvertisementService::Process - EVENT_NEWPEER" a0=0x0000000000000002 a1=0x0000000000000010 a2=0x000000000000000f a3=0x0000000000000000
+[t=116.340s] KICKSEND 00 b=0000000140000000 t=0000000000110000 +0x6402d0 +0x644000 +0x6439ed +0x6434ac +0x40d134 +0x774210 +0x774238 +0x430e34
+[t=116.340s] KICKPEER mgrcount=1 beg=0x7f33c0a0 end=0x7f33c0b0
+[t=116.340s] KICKPEER e=0 peer=0x7f9480d0 f38=56832 i48=0 i4c=0 i100=0
+[t=116.340s] KICKPEER e=0 raw30=020000000000000000de987e0000000000746973656d656e0000000000000000
+[t=116.340s] KICKPEER e=0 off=0x0 dump=006f664301000000a03f1c6d0000000028451c6d00000000fc461c6d00000000
+[t=116.340s] KICKPEER e=0 off=0x20 dump=022e3230312e313260be337f00000000020000000000000000de987e00000000
+[t=116.340s] KICKPEER e=0 off=0x40 dump=00746973656d656e0000000000000000a6c61a6b000000000000000000000000
+[t=116.340s] KICKPEER e=0 off=0x60 dump=000000000000000000000000000000000f000000000000004680574700000000
+[t=116.340s] KICKPEER e=0 off=0x80 dump=4019857e00000000c085ec080000000003000000030000000138303626646174
+[t=116.340s] KICKPEER e=0 off=0xa0 dump=69c61a6b00000000003d30266465736390be337f000000000000000000000000
+[t=116.340s] KICKPEER e=0 off=0xc0 dump=70c0337f00000000000000006526686f00000000000000000000000000000000
+[t=116.340s] KICKPEER e=0 off=0xe0 dump=00000000000000000000000000000000000000000000000000696e61626c653d
+[t=116.340s] KICKCAND ptr=0xbe7b8f0 f38=6 i48=31 i4c=0 i100=0 f0=0 raw40..4f=4020077f000000001f00000000000000 rawf0=0000000000707261a806000000000000
+[t=116.340s] KICKCAND ptr=0x14fbe0 f38=0 i48=105167520 i4c=0 i100=0 f0=0 raw40..4f=1872214301000000a0ba440600000000 rawf0=00000000000000000f00000000000000
+[t=116.340s] KICKCAND ptr=0x7f948150 f38=0 i48=0 i4c=1869096549 i100=0 f0=0 raw40..4f=70c0337f00000000000000006526686f rawf0=0000000000000000ffffffff00000000
+[t=116.340s] KICKCAND ptr=0x7f881808 f38=0 i48=32000 i4c=0 i100=0 f0=-1 raw40..4f=0700000000000000007d000000000000 rawf0=ffffffffffffffff0000000000000000
+[t=116.340s] KICKCAND ptr=0xbb8090 f38=2 i48=2140444976 i4c=0 i100=0 f0=7 raw40..4f=0f000000000000003099947f00000000 rawf0=07000000000000000000000000000000
+[t=116.340s] KICKCAND ptr=0xbb8468 f38=0 i48=15 i4c=0 i100=0 f0=0 raw40..4f=02000000000000000f00000000000000 rawf0=00000000000000000700000000000000
+[t=116.340s] KICKCAND ptr=0xbb8470 f38=2 i48=2129505408 i4c=0 i100=0 f0=7 raw40..4f=0f0000000000000080aced7e00000000 rawf0=07000000000000000000000000000000
+[t=116.340s] KICKCAND ptr=0x10df60 f38=0 i48=0 i4c=0 i100=1 f0=0 raw40..4f=01000000000000000000000000000000 rawf0=00000000000000000000000000000000
+```
+
+Candidate analysis (1st line is the real `param_2`; rest are scan
+false positives, cap of 8 was hit):
+
+| KICKCAND ptr | verdict | why |
+|---|---|---|
+| `0xbe7b8f0` f38=6 i48=31 i4c=0 i100=0 f0=0, `+0x40`=0x7f072040 heap ptr, `+0xf8` socket=0x6a8 | **real param_2** | state 6 (connected), mode 0 (TCP), qLen(+0x48)=**31** = the exact packet length being sent, qStart(+0x4c)=0, send-queue buffer is a heap pointer, socket id 0 at +0xf0. Matches the Task 5c prediction field-for-field. |
+| `0x14fbe0` f38=0, `+0x40`=0x143227218 (image-range ptr) | false | not a queue buffer; state 0 |
+| `0x7f948150` | false | = mgr object `0x7f9480d0` + 0x80, i.e. inside the advertisement object (its `+0x38` is mgr `+0xb8`=0) |
+| `0x7f881808` f0=-1, rawf0 all-FF | false | garbage fields |
+| `0xbb8090` / `0xbb8470` f38=2, `0xbb8468` | false | listener-shaped/other allocations (two are 8 bytes apart, overlapping reads); qLen garbage, not 31 |
+| `0x10df60` i100=1 | false | raw40=`01 00…`, no queue buffer |
+
+Conclusion: the real `param_2` at kick time was **mode 0 (+0x100=0),
+state 6 (+0x38=6), qLen 31, qStart 0** — a normal connected TCP
+Socks peer. PacketBegin/PacketSend/PacketEnd all passed; the 31-byte
+remove packet was enqueued through the standard wrapper and flushed
+by socksWrite. The kick decision was made above the Socks layer, as
+Task 5c deduced. `KICKPEER` again dumped only the mgr-list object
+(f38=56832 this run; JSON fragments `".201.12"`, `"tisement"`,
+`"&host"`, `"3036&dat"`, `"="enable…` in its strings) — baseline
+comparison as designed.
+
+Task 5d complete: code + offline PASS (`ef85699`) and this live
+capture. Next: Task 5e.
+

@@ -432,7 +432,7 @@ the kick, skip to Task 6.
 
 ## Task 5d: Probe v2 — dump the real `param_2` at kick time
 
-- [ ] Status: not done
+- [x] Status: done
 - **Depends on:** Task 5c.
 - **Files:** edit `D:\aoe2lan-repo\dev\lanhook\iathook.c` only (inside the
   existing `KICKSEND` block in `Hook_send`, after the KICKPEER block),
@@ -468,15 +468,18 @@ the kick, skip to Task 6.
 - **Done when:** `notes/kick-log.md` `## Probe run 4` contains the
   candidate/real lines from the host kick, or an explicit
   `0 candidates` record.
-- **Proof:** 2026-12-10 (code + offline only; live pending host).
-  KICKCAND stack scan added in `iathook.c` after the KICKPEER block
-  (cap 8, HC_TRY reads, `g_KickProbe<=16` unchanged, no KICKREAL —
-  5c found no global). Windows `build.cmd` -> `=== build ok ===`;
-  `srvtest.exe 110` + `python srvclient.py` -> `PASS` exit 0 (all
-  cases). Windows DLL 287744 B md5 `087c1a006b00245c0e20e5412ae85253`
-  is NOT the host build. Live host build/deploy/join + `## Probe run 4`
-  still required — Status intentionally left unticked. Details in
-  `notes/kick-log.md` `## Task 5d — probe code added`.
+- **Proof:** 2026-12-10. Code (`ef85699`): KICKCAND scan in `iathook.c`
+  after KICKPEER block; Windows `build.cmd` -> `=== build ok ===`;
+  `srvtest.exe 110` + `python srvclient.py` -> `PASS` exit 0.
+  Live: host `./build.sh` DLL 281088 B md5
+  `25482ce2a2c15b54b41ae5f5a98bbcb3` (KICKCAND present) on both
+  machines; host log `lanhook-244-13778138.log`: `EVENT_NEWPEER`
+  t=105.963 s -> `KICKSEND` t=116.340 s (10.377 s); 8 KICKCAND
+  lines, candidate 1 `ptr=0xbe7b8f0 f38=6 i48=31 i4c=0 i100=0 f0=0`
+  is the real param_2 (mode0/state6 connected TCP peer, qLen=31 =
+  packet length at send). Full verbatim lines + candidate table in
+  `notes/kick-log.md` `## Probe run 4`. KICKCAND branch fired;
+  no KICKREAL (5c found no global).
 
 ## Task 5e: Fix the input that feeds the real failing field, then re-verify
 
@@ -545,7 +548,7 @@ the kick, skip to Task 6.
   `srvclient.py` all PASS with `srvtest.exe 600` running.
 - [x] Task 5c: `param_2` identity + writers of `+0x38`/`+0x100` named from
   decompiles; plan + decompiles preserved in `D:\aoe2lan-repo`.
-- [ ] Task 5d probe run 4: real `param_2` (or explicit 0 candidates) in
+- [x] Task 5d probe run 4: real `param_2` (or explicit 0 candidates) in
   `notes/kick-log.md`.
 - [ ] Task 5e: one evidenced fix; live join survives 120 s, host log.
 - [ ] Final run (Task 6): no kick for 120 s, Start pressed, outcome recorded.
