@@ -213,3 +213,9 @@ Notes:
 - `f38=46736` (`0xb690`, changed again; runs: `0xf660`, `0xb960`, `0xb690`),
   still neither 3 nor 4; `i48=i4c=i100=0` again. `+0x30` qword still `0x2`;
   `+0x38=0x7e63b690`, `+0x40=0x4239634f71573000`, `+0x48=0x0`.
+
+Task 5b complete: `## Task 3 redo — probe runs 1 vs 2` (`ea427fb`) and
+`## Probe run 3` above (`b3d09a7`) are both in this file, and the widened
+dump fired on the host at the kick. Next step is analysis of the widened
+dump under a new plan task — Task 6 remains blocked until a join
+survives 120 s.
