@@ -880,6 +880,16 @@ int WINAPI Hook_WSAConnect(SOCKT s, const void *name, int namelen, void *cd, voi
     return real(s, name, namelen, cd, le, sq, gq);
 }
 
+static int iput_i32(char *b, int i, int v) {
+    char t[12]; int n = 0; unsigned int u;
+    if (v < 0) { b[i++] = '-'; u = (unsigned int)(-(v + 1)) + 1u; } else u = (unsigned int)v;
+    if (!u) t[n++] = '0';
+    while (u) { t[n++] = (char)('0' + (u % 10)); u /= 10; }
+    while (n) b[i++] = t[--n];
+    b[i] = 0;
+    return i;
+}
+
 static LONG g_KickProbe = 0;
 
 int WINAPI Hook_send(SOCKT s, const char *buf, int len, int flags) {
@@ -889,7 +899,7 @@ int WINAPI Hook_send(SOCKT s, const char *buf, int len, int flags) {
     if (len == 31 && (unsigned char)buf[21] == 0x09 && (unsigned char)buf[22] == 0x01 &&
         (unsigned char)buf[23] == 0x06 &&
         ((unsigned char)buf[26] == 0x6b || (unsigned char)buf[26] == 0x00) &&
-        InterlockedIncrement(&g_KickProbe) <= 8) {
+        InterlockedIncrement(&g_KickProbe) <= 16) {
         DWORD64 base = g_ModBase();
         DWORD64 anchor = 0;
         DWORD64 *sp = &anchor;   // local-var anchor: works without frame pointers
@@ -927,6 +937,54 @@ int WINAPI Hook_send(SOCKT s, const char *buf, int len, int flags) {
             }
         }
         b[i] = 0; log_line(b);
+        // PLAN-KICK Task 2: dump the rejected peer object(s) at kick time.
+        // Peer list: g = [base+0x4C9E5F0], mgr = [g+0x1880], vec = [mgr+0x70]..[mgr+0x78],
+        // stride 0x10. NOTE: g_Base is static to lanhook.c, so use base == g_ModBase() here.
+        {
+            DWORD64 g = 0, mgr = 0, beg = 0, end = 0;
+            HC_TRY
+                g = HC_RD64((base + 0x4C9E5F0));
+                if (g) mgr = HC_RD64((g + 0x1880));
+                if (mgr) { beg = HC_RD64((mgr + 0x70)); end = HC_RD64((mgr + 0x78)); }
+            } __except (EXCEPTION_EXECUTE_HANDLER) { g = mgr = beg = end = 0; }
+            if (beg && end > beg && end - beg <= 0x1000) {
+                DWORD64 cnt64 = (end - beg) / 0x10;
+                int cnt = cnt64 > 4 ? 4 : (int)cnt64;
+                for (int e = 0; e < cnt; e++) {
+                    DWORD64 peer = 0; WORD f38 = 0; int i48 = 0, i4c = 0, i100 = 0, ok = 0;
+                    HC_TRY
+                        peer = HC_RD64((beg + 0x10 * e));
+                        if (peer) {
+                            f38 = HC_RD16((peer + 0x38));
+                            i48 = (int)HC_RD32((peer + 0x48));
+                            i4c = (int)HC_RD32((peer + 0x4c));
+                            i100 = (int)HC_RD32((peer + 0x100));
+                            ok = 1;
+                        }
+                    } __except (EXCEPTION_EXECUTE_HANDLER) { ok = 0; }
+                    if (!peer || !ok) continue;
+                    { char pb[240]; int pi = 0;
+                      pi = bsput_i(pb, pi, "KICKPEER e="); pi = dput(pb, pi, (DWORD)e);
+                      pi = bsput_i(pb, pi, " peer="); pi = hput(pb, pi, peer);
+                      pi = bsput_i(pb, pi, " f38="); pi = dput(pb, pi, f38);
+                      pi = bsput_i(pb, pi, " i48="); pi = iput_i32(pb, pi, i48);
+                      pi = bsput_i(pb, pi, " i4c="); pi = iput_i32(pb, pi, i4c);
+                      pi = bsput_i(pb, pi, " i100="); pi = iput_i32(pb, pi, i100);
+                      pb[pi] = 0; log_line(pb); }
+                    { char rb[240]; int ri = 0;
+                      ri = bsput_i(rb, ri, "KICKPEER e="); ri = dput(rb, ri, (DWORD)e);
+                      ri = bsput_i(rb, ri, " raw30=");
+                      HC_TRY
+                          for (int q = 0; q < 32 && ri < (int)sizeof rb - 4; q++) {
+                              unsigned c = HC_RD8((peer + 0x30 + q));
+                              rb[ri++] = "0123456789abcdef"[c >> 4];
+                              rb[ri++] = "0123456789abcdef"[c & 15];
+                          }
+                      } __except (EXCEPTION_EXECUTE_HANDLER) { rb[ri++] = '?'; }
+                      rb[ri] = 0; log_line(rb); }
+                }
+            }
+        }
         // dump runtime-decrypted code around each captured frame (disk is packed)
         for (int q3 = 0; q3 < nfr; q3++) {
             DWORD64 a = frames[q3];
