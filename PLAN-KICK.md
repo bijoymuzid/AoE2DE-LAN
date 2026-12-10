@@ -1937,6 +1937,12 @@ Corrections to the Verified facts table above (do not re-derive):
     Task 5e-4 still requires a measured decision field from
     an earlier task; no fix is authorised by this tick.
 
+### Task 5e-3i: Decompile only `0x140f1b4e0`, read to call site `0x140f1b650` (analysis only)
+
+- [x] Status: done (decompiled only `0x140f1b4e0` to the `FUN_140f01340` call, `CLASS7: GENERIC-DISPATCHER` in `notes/kick-log.md` `## Task 5e-3i — 0x140f1b4e0`, stop per plan)
+- **Proof:** VA 0x140f1b4e0 in function 0x140f1b4e0..0x140f1b693 (size 435)  CLEAN-CHECK: gametext.bin offset 0xf1a4e0 len 435; VA 0x140f1b650 in function 0x140f1b4e0..0x140f1b693 (size 435)  CLEAN-CHECK: gametext.bin offset 0xf1a4e0 len 435; VA 0x140f1b5bd in function 0x140f1b4e0..0x140f1b693 (size 435)  CLEAN-CHECK: gametext.bin offset 0xf1a4e0 len 435; `wrote 1 functions to D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3i.c`; `FUN_140f01340(` count 1; `FUN_140f00590(` count 1; record lines `SCANNED:`/`CALLARGS:`/`PREBRANCH:`/`CLASS7:` at `notes/kick-log.md:1655-1658` under `## Task 5e-3i — 0x140f1b4e0`; md5 8248d044e82d550f923c415c8990ee69 for both `D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3i.c` and `notes/kick-decomp/kick5e3i.c` (`cmp` clean)
+- [ ] Checkpoint: planner reads `SCANNED:` / `CALLARGS:` / `PREBRANCH:` / `CLASS7:` for `0x140f1b4e0` before any further decompile (`0x140f1b420`, `FUN_140f00590`, wrapper `0x140f01390`) or 5e-4 work. Executor stops here.
+
 ### Task 5e-4: VERDICT2 + single fix + live verify (only with a measured line from 5e-2, 5e-3, 5e-3b, 5e-3c, 5e-3d, 5e-3e, 5e-3f, 5e-3g, or 5e-3h)
 
 - [ ] Status: not done
