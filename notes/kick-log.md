@@ -132,3 +132,23 @@ not stop the kick. Again exactly 2 `KICKPEER` lines (both `e=0`), no
 `peerremove`. `f38` changed (47456 = `0xb960`, vs 63072 in run 1) while
 `i48=i4c=i100=0` again; `raw30` qwords: `+0x30=0x2`, `+0x38=0x0acbb960`,
 `+0x40=0x70222c2231346500`, `+0x48=0x0`.
+
+## Fix run 1 — STILL KICKED
+
+Task 5 live verification of the Task 4 fix (`personalStatGroupID` for
+non-host `getProfileName` rows). Host build `./build.sh`; the same DLL was
+on both machines: `dbghelp.dll` 276480 bytes, md5
+`3274895b09433796a8bf66ed8f52c52d` (verified on the joiner before install,
+game quit, old DLL moved aside). No `AOE2LAN_REL` pin. Evidence is
+`## Probe run 2` above (host commit `b33de3f`): host log
+`logs/lanhook-252-10082908.log`, `EVENT_NEWPEER` t=344.812 s, `KICKSEND`
+t=355.190 s, no `peerremove`.
+
+**Kicked 10.378 s after join** (355.190 − 344.812), same ~10.4 s as every
+run before. The joiner still showed the lobby 2 minutes later — the known
+dead-lobby pattern; the host log decides. `KICKPEER` again `e=0` only,
+`f38=47456` (changed from run 1's 63072), `i48=i4c=i100=0`.
+
+Verdict: the Task 4 reply fix did **not** stop the kick; it was never
+proven to be the cause. Per the plan, go back to Task 3 and re-probe —
+no further guesses.
