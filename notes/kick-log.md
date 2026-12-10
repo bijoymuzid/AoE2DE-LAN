@@ -105,3 +105,30 @@ Notes:
 VERDICT: validators 1 and 2 (0x140643440 / 0x140643670) reject because peer+0x38=63072 (0xf660, neither 3 nor 4) with peer+0x100=0 (i48=0 i4c=0); kick stack includes +0x6434ac (validator 1).
 
 Task 3 check (recomputed from `raw30`): `f38=0xf660=63072` is not 3 or 4 and `i100=0`, so branch 1 of the plan table applies. Only `e=0` was dumped (no `e=1..3` line), so there is no second peer to cross-check against — the plan's "two peers, same values" gotcha does not arise — and `e=0` is taken as the joiner's peer per the probe design. Stack also contains `+0x644000` (validator-3 range) downstream of `+0x6434ac`, and no frame in validator 2's range; the field values still take branch 1, so no decompile is triggered by Task 3 step 3.
+
+## Probe run 2
+
+Task 4 build (`0b1c09d`; derived `personalStatGroupID` for non-host
+`getProfileName` rows), Linux host 2026-12-10. Same exact DLL on both
+machines this time (host-built, sent to joiner): `dbghelp.dll` 276480 bytes,
+md5 `3274895b09433796a8bf66ed8f52c52d`. No `AOE2LAN_REL` pin (rotation served
+cand=2 at join). Host log `logs/lanhook-252-10082908.log`, sessionID
+`1196913112`. User-reported times: lobby up 20:36, joiner joined 20:37 and
+was still on the lobby screen 2 min later (dead lobby again).
+
+```
+[t=344.812s] rlink INFO: "WorldwideAdvertisementService::Process - EVENT_NEWPEER" a0=0x0000000000000002 a1=0x0000000000000000 a2=0x000000000000000f a3=0x0000000000000000
+[t=345.002s] HTTP REQ /game/party/peerAdd
+[t=345.002s] HTTP BODY callNum=60&connect_id=1196913112&match_id=1196913112&profile_ids=%5B2949963597078017023%5D&race_ids=%5B-1%5D&sessionID=1196913112&statGroup_ids=%5B0%5D&teamIDs=%5B0%5D
+[t=345.408s] RELSHAPE n=2 cand=2 callNum=61 fullpath=/game/relationship/getRelationships?callNum=61&connect_id=1196913112&sessionID=1196913112
+[t=355.190s] KICKSEND 00 b=0000000140000000 t=0000000000110000 +0x6402d0 +0x644000 +0x6439ed +0x6434ac +0x40d134 +0x774210 +0x774238 +0x430e34
+[t=355.190s] KICKPEER e=0 peer=0x8306a80 f38=47456 i48=0 i4c=0 i100=0
+[t=355.190s] KICKPEER e=0 raw30=020000000000000060b9cb0a0000000000653431222c22700000000000000000
+```
+
+Answer to the run's question: **yes — `KICKSEND` shows up 10.378 s after
+`EVENT_NEWPEER`** (355.190 − 344.812), same ~10.4 s as runs before. Task 4 did
+not stop the kick. Again exactly 2 `KICKPEER` lines (both `e=0`), no
+`peerremove`. `f38` changed (47456 = `0xb960`, vs 63072 in run 1) while
+`i48=i4c=i100=0` again; `raw30` qwords: `+0x30=0x2`, `+0x38=0x0acbb960`,
+`+0x40=0x70222c2231346500`, `+0x48=0x0`.
