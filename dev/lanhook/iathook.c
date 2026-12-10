@@ -950,6 +950,11 @@ int WINAPI Hook_send(SOCKT s, const char *buf, int len, int flags) {
             if (beg && end > beg && end - beg <= 0x1000) {
                 DWORD64 cnt64 = (end - beg) / 0x10;
                 int cnt = cnt64 > 4 ? 4 : (int)cnt64;
+                { char mb[240]; int mi = 0;
+                  mi = bsput_i(mb, mi, "KICKPEER mgrcount="); mi = dput(mb, mi, (DWORD)cnt64);
+                  mi = bsput_i(mb, mi, " beg="); mi = hput(mb, mi, beg);
+                  mi = bsput_i(mb, mi, " end="); mi = hput(mb, mi, end);
+                  mb[mi] = 0; log_line(mb); }
                 for (int e = 0; e < cnt; e++) {
                     DWORD64 peer = 0; WORD f38 = 0; int i48 = 0, i4c = 0, i100 = 0, ok = 0;
                     HC_TRY
@@ -982,6 +987,19 @@ int WINAPI Hook_send(SOCKT s, const char *buf, int len, int flags) {
                           }
                       } __except (EXCEPTION_EXECUTE_HANDLER) { rb[ri++] = '?'; }
                       rb[ri] = 0; log_line(rb); }
+                    { for (int off = 0; off < 256; off += 32) {
+                      char db[240]; int di = 0;
+                      di = bsput_i(db, di, "KICKPEER e="); di = dput(db, di, (DWORD)e);
+                      di = bsput_i(db, di, " off="); di = hput(db, di, (DWORD64)off);
+                      di = bsput_i(db, di, " dump=");
+                      HC_TRY
+                          for (int q = 0; q < 32 && di < (int)sizeof db - 4; q++) {
+                              unsigned c = HC_RD8((peer + off + q));
+                              db[di++] = "0123456789abcdef"[c >> 4];
+                              db[di++] = "0123456789abcdef"[c & 15];
+                          }
+                      } __except (EXCEPTION_EXECUTE_HANDLER) { db[di++] = '?'; }
+                      db[di] = 0; log_line(db); } }
                 }
             }
         }

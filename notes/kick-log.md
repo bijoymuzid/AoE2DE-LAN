@@ -152,3 +152,26 @@ dead-lobby pattern; the host log decides. `KICKPEER` again `e=0` only,
 Verdict: the Task 4 reply fix did **not** stop the kick; it was never
 proven to be the cause. Per the plan, go back to Task 3 and re-probe —
 no further guesses.
+
+## Task 3 redo — probe runs 1 vs 2
+
+Facts only, from `## Probe run 1` and `## Probe run 2` above. No fix named.
+
+| field | probe run 1 | probe run 2 | stable? |
+|---|---|---|---|
+| `+0x30` qword | `0x2` | `0x2` | stable |
+| `+0x38` qword | `0x812af660` | `0x0acbb960` | changed (top 32 bits 0 in both) |
+| `f38` (low WORD of `+0x38`) | 63072 (`0xf660`) | 47456 (`0xb960`) | changed; neither 3 nor 4 in either run |
+| `+0x3c` i32 (high half of `+0x38` qword) | 0 | 0 | stable |
+| `+0x40` qword | `0x01dd827034840c00` | `0x70222c2231346500` | changed |
+| `i48` (`+0x48` i32) | 0 | 0 | stable |
+| `i4c` (`+0x4c` i32) | 0 | 0 | stable |
+| `i100` (`+0x100` i32) | 0 | 0 | stable |
+| `peerAdd` body | `callNum=39&connect_id=1196910612&match_id=1196910612&profile_ids=[2949963597078017023]&race_ids=[-1]&sessionID=1196910612&statGroup_ids=[0]&teamIDs=[0]` | `callNum=60&connect_id=1196913112&match_id=1196913112&profile_ids=[2949963597078017023]&race_ids=[-1]&sessionID=1196913112&statGroup_ids=[0]&teamIDs=[0]` | same except per-session ids (`callNum`, `connect_id`/`match_id`/`sessionID`) |
+
+Context differing between the runs: run 1 was `AOE2LAN_REL=2` (DLL
+`f5edc4a2…`), run 2 had no pin and rotation served cand=2 (DLL
+`3274895b…`, the Task 4 build). The `KICKSEND` stack frames are identical
+in both runs. Changed fields are the low 32 bits at `+0x38` and the
+`+0x40` qword; everything else above is stable. Probe run 3 (widened
+dump, `peer+0x00..0xff`) is pending a host build/run.
