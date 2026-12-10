@@ -1639,3 +1639,14 @@ SCANNED: no trace-log call `FUN_140f19210` and no EH unwind-state store before t
 CALLARGS: exactly one `FUN_140f00f40(` call in the decompile: `FUN_140f00f40(param_1);` — sole argument `param_1` passed unchanged (the flush param_1, `void FUN_140f00f40(longlong param_1)` at notes/kick-decomp/kick5e3e.c:5); no builder producing line: the passed object expression is this function's `param_1` itself, not a local from a builder call and not a `param_1 + <offset>` field read, with only the field writes `*(undefined4 *)(param_1 + 0x60) = 0;` `*(undefined1 *)(param_1 + 0x21) = 1;` immediately before it; unresolved: identity of `FUN_1402d7430` (grep `1402d7430` in notes/kick-decomp/ before this copy -> only call site notes/kick-decomp/kick5e3e.c:44 `FUN_1402d7430(param_1 + 0x28,auStack_1038,0);`, no 0x1402d7430 definition header); unresolved: identity of `FUN_140f00590` at baseline (grep `140f00590` in notes/kick-decomp/ -> call sites only at notes/kick-decomp/kick5e3f.c:46, notes/kick-decomp/kick5e3f.c:77, notes/kick-decomp/kick5e3g.c:37, no definition header, and no site in this function before the stop point)
 PREBRANCH: `if (*(char *)(param_1 + 0x20) == '\0') {` — the last (only) branch guarding the flush call; preceding code lines quoted verbatim: `*(undefined4 *)(param_1 + 0x60) = 0;` `*(undefined1 *)(param_1 + 0x21) = 1;`
 CLASS6: GENERIC-DISPATCHER — PREBRANCH `if (*(char *)(param_1 + 0x20) == '\0') {` reads `*(char *)(param_1 + 0x20)`, the flush target's own state byte, not a packet or message field: the preserved flush definition sets the same byte `*(undefined1 *)(param_1 + 0x20) = 1;` at notes/kick-decomp/kick5e3e.c:47, and this function sets the adjacent byte `*(undefined1 *)(param_1 + 0x21) = 1;` immediately before the guard, so the guard is an internal state pass-through guard with no branch before the call reading a packet, message, or session-input field
+
+## Task 5e-3h — final verification
+grep -n "140f01340" notes/kick-decomp/kick5e3h.c -> 1:// 0x140f01340  FUN_140f01340  pdata 0x140f01340..0x140f01386
+grep -n "SCANNED/CALLARGS/PREBRANCH/CLASS6" notes/kick-log.md -> four lines 1638-1641 in section Task 5e-3h, CLASS6 GENERIC-DISPATCHER
+sed -n '/## Task 5e-3h/,/^## /p' notes/kick-log.md | grep -c "VERDICT2" -> 0
+srvtest.exe 110 (unset AOE2LAN_RELAY_IP) -> server up on 127.0.0.1:443, client run completed exit 0
+python srvclient.py -> PASS
+getProfileName non-host: personalStatGroupID=79017023 (want 79017023) -> present in client output, exit 0
+build.cmd -> === build ok ===
+git checkout -- dev/lanhook/cert.der -> exit 0, cert.der restored
+rm -f dev/lanhook/srvtest.log -> exit 0, srvtest.log removed
