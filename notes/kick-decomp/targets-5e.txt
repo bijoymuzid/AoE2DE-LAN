@@ -1,0 +1,3 @@
+@out D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kickee940.c
+0x1402ee940
+0x1402fd8f0

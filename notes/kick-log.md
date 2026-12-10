@@ -483,3 +483,124 @@ comparison as designed.
 Task 5d complete: code + offline PASS (`ef85699`) and this live
 capture. Next: Task 5e.
 
+## Task 5e — offline trace (blocked, no edit)
+
+Decompiles this run (game folder `dev/ghidra-dec/`, NOT in repo):
+`kick430.c`, `kick431.c`, `kickready.c`, `kickce440.c`, `kickser*.c`,
+`kickcallers.c`, `kickdisp.c`, `kicked510.c`, `kickpr.c`, `kickae40.c`,
+`kickee940.c`, `kickeebc0.c`, `kickeede70.c`, `kickslot.c`, `kickda190.c`,
+`kickd9da0.c`, `kickda360.c`, `kickenv.c`, `kick9.c`, `kickdbb.c`,
+`kickd930.c`, `kickd2da0.c`. No `dev/lanhook/*.c` edited, no build run
+(no code change to proof).
+
+Attempt 1 — the send stack (`0x140430e34`):
+`pdata_bounds.py 0x140430e34` → function `0x140430bc0..0x140430f8f`.
+That function is a generic peer-message wrapper (Peer.cpp):
+serializes its `param_2` via `FUN_140429730` as
+`[0x13][dest station][src byte][payload]`, then calls
+`BattleServerRelay::Send` (`0x140774210`, vf+0x28), then the Socks
+wrapper `0x14040d070`. Its only direct caller is `0x1404310c0`
+(Peer::Send, call site `0x140431456`): bypassed when
+`param_1[0x58]!=0` ("marked for deletion"), serializes `param_2`
+message via vf+0x18 into a buffer, wraps it in an envelope object
+(`FUN_14042d930`, vtable `0x143666ec8`, type **15**, fields
+flags+0x40/A+0x41=0/B+0x45=-1/C+0x49=0/D+0x4b=-1), skips send iff
+message type (`param_2[1]`)==12, else calls `0x140430bc0`.
+Envelope serializer `0x14042ade0`: `[0x0f][15 field bytes][buffer]`.
+So the 31-byte packet structure is fully determined:
+Socks hdr(2) + `13 dest src` + envelope15(16) + inner message.
+Measured inner message (joiner log `lanhook-15728-7606140.log`
+t=41.078s, same stack/signature as host kick):
+`001d 13 01 02 0f 0000000000 ffffffff 0000 ffffffff 09 01 06 00000000000000`
+= type **9** (`Session::SendData`, `0x1402ca930`, serializer
+`0x1402da7e0`): `[09][byte=01][u16 len=6][flag=00][data5=00 00 00 00 00]`.
+Total 31 with dataLen=5. Type 7/8 disconnect packets (`0x1402d2c00`/
+`0x1402d2a50` → shared serializer `0x1402dca20`) are
+`[type][reason u32][u16 strlen][string][byte]` = 8+len bytes;
+31 bytes would need an 18-char hint whose chars 9–11 are
+`09 01 06` (non-ASCII) — implausible. Type 6 = 12 bytes fixed,
+type 13 = 1 byte. Conclusion: the KICKSEND 31-byte packet on the
+host is a **type-9 SendData packet with 5-byte inner data**
+(buf[26]=data[2]=0 in all measured runs), structurally identical
+to the joiner's own connect packet. It is sent via the generic
+Peer::Send chain; it is not itself a RemovePeer encoding and
+contains no reason-1000 field.
+
+Attempt 2 — PlayerReadyRequest host path:
+String xrefs (gametext LEA scan):
+`Accepted PlayerReadyRequest; profileID=%lld isReady=%d`
+@`0x14367c418` ← `0x1402f7781` in **`0x1402f74e6`**.
+That handler parses `[u8][profileID u64][isReady u8]`, then:
+- if `*(session+0x328) != 0` → log `Rejected PlayerReadyRequest,
+  state is not MS_Setup`, return (no kick call);
+- else log Accepted, scan slots at `session+0x310..0x318`
+  (stride 0x210, `slot+0x08`==profileID): if not found, return;
+  if `slot+0x1d8` (isReady) already equals new value, return;
+  else set it and call `FUN_1403001c0(service, sessionID)`.
+Dispatcher `0x1402f58e0` (OnMessageEvent) only validates
+(from-host/to-host/ourself/corrupt) and queues; rejects log+return.
+`FUN_1403001c0`: if session vf+0x140 (IsHost) → `FUN_1402c62a0`
+(GetState logging, session+0x90/0x94), `*(session+0x468)++`,
+if `*(byte*)(session+0x98)!=0` → `FUN_140356b70` (needs state==3
+and `*(param3+0x130)==1`, serializes type-4, logs
+`UpdateAdvertisementInfo - read stream failure` on failure),
+then stamps slot version `slot+0x68` from +0x468.
+No field read here originates from a fake-server reply, and no
+measured bad value exists for any of them (host log missing).
+
+Attempt 3 — reason-1000 entries (PeerRemove path):
+Internal `PeerRemove` = `0x140309310` (logs
+`peerremove - peerIDRemoved=%s, reasonID=%d...` with reason from
+DisconnectInfo; switch: 109→cat0, 116(0x74)→cat1, 1000–1999→cat4/
+sub=reason−1000, ≥2000→cat2; then calls `UpdateSlotInfo`
+`0x1403018d0` and `FUN_1403001c0`). Public wrapper `0x14030ad40`
+(reason+hint → DisconnectInfo) is called only by
+`PeerRemoveAll` `0x14030ae40`. Single-peer notification is
+`Session::KickOut` `0x1402cf3a0` (type7 broadcast
+`0x1402d2c00` + `DisconnectPeer` `0x1402d2da0` queueing a death
+event → dispatcher `0x140358640` case 2 → `0x140309310`).
+KickOut callers measured: `0x1403018d0` UpdateSlotInfo passes
+reason **109** (`[rbp-0x48]=0x6d`, hint `...UpdateSlotInfo - No
+available slots`, dest `*(char*)(player+0x5e0)`, gated on
+"no available slot" scan); `0x1402ed510` (KickStation) forwards
+caller reason (callers pass 116 or 2000+byte). None is 1000.
+Reason 1000 is instead added in exactly two places:
+`0x1402eebc0` calls `0x1402eed70` (PartyService::Disconnect →
+DisconnectAsync job → PeerRemoveAll) with `reason = byte+1000`
+(`add r8d,0x3e8` @`0x1402eec2f`), reached from `0x1402ee940`
+(IsHost check; non-host posts type-3 notify + async job) and
+`0x1402fd8f0` (MMT_JoinCommandRequest handler, command==3);
+and thunk `0x140539e20` (`movzx edx,dl; add edx,0x3e8; jmp
+0x140539e30` → `0x1402eed70`), a vtable slot at `0x14366fd68`
+whose game-layer callers were not pinned in this run. Those
+paths disconnect the whole session (reason1000+sub, sub=0 ⇒
+1000); the caller that fires after PlayerReadyRequest on the
+host is therefore game-layer code upstream of the rlink
+PartyService, and its gating field was not identified.
+
+VERDICT2: **cannot be written** — no function was found that
+rejects because a measured object+offset equals a measured bad
+value at kick time, and no writer→origin chain to a fake-server
+reply field or joiner packet field was established. Per plan
+("No measured field, no edit"), no code was changed.
+Suspects re-checked against evidence, not changed:
+`peerAdd` body `race_ids=[-1]`, `statGroup_ids=[0]` and
+`matchMembers` entries in loginsrv.c (`emit_advertisement_x`,
+`build_host_reply`: `"statGroupID":0,"raceID":-1,"teamID":-1`)
+are measured in host logs, but no decision read of slot
+race/statGroup/team was found in the decompiled paths above
+(PlayerReady handler reads only state/slot profileID/isReady;
+UpdateSlotInfo reads slot availability/station fields).
+Changing them now would be a blind guess.
+
+Missing evidence (same as Task 5c step 4): host log window
+`EVENT_NEWPEER`..`peerremove` from `lanhook-244-13778138.log`
+(or a fresh run). The lines that pin the decision are, on the
+host: `Accepted/Rejected PlayerReadyRequest`,
+`Rejecting packet type ...`, `Disconnect called with
+reasonID %d - %s`, `Session disconnect is marking PeerID %u
+for death`, `Kicking player = %s - no available slots`, and
+`peerremove - peerIDRemoved=%s, reasonID=%d, reason debug
+hint - %s` (its hint string names the DisconnectInfo caller).
+Task 5e stays unticked; see BLOCKED.md.
+

@@ -39,8 +39,14 @@ fails** and fixes the *input* to that check. It does not patch game code.
   grow via `0x140797050`; returns 0 when growth fails), not a dispatcher.
 - Task 4 fix (`personalStatGroupID` for non-host rows): keep it,
   `srvclient.py` PASS depends on it, but it did **not** stop the kick.
-- Next: Tasks 5c → 5d → 5e below, then Task 6. Do not run Task 6 until a
-  join survives 120 s with no host `KICKSEND`.
+- Next: Task 5e-1 → 5e-2 → (5e-3 only if 5e-2 silent) → 5e-4 below, then
+  Task 6. Do not run Task 6 until a join survives 120 s with no host `KICKSEND`.
+- **Premise correction 2026-12-10 (Task 5e trace):** the 31-byte packet is a
+  type-9 `SendData` packet (5-byte all-zero data), NOT a RemovePeer/reason-1000
+  packet — the Verified facts row below is wrong on that point. No host run
+  1–4 contains a `peerremove` line. `KICKSEND` only labels any outgoing 31 B
+  type-9 send (cap 16 in `Hook_send`); the decision caller above `Peer::Send`
+  was never captured because the stack scan caps at 8 frames (`frames[8]`).
 
 ---
 
@@ -481,43 +487,155 @@ the kick, skip to Task 6.
   `notes/kick-log.md` `## Probe run 4`. KICKCAND branch fired;
   no KICKREAL (5c found no global).
 
-## Task 5e: Fix the input that feeds the real failing field, then re-verify
+## Task 5e: Find the real kick decision (split — read the planner note first)
 
 - [ ] Status: not done
-- **Depends on:** Task 5d.
-- **Files:** exactly ONE of: `D:\aoe2lan-repo\dev\lanhook\loginsrv.c`
-  (if 5c/5d name a fake-server reply field) or `iathook.c` on the
-  joiner side (if they name a field our connect/ready packet carries),
-  plus one new case in `dev/lanhook/srvclient.py` if `loginsrv.c`
-  changed. Name the choice, and the field+writer evidence, in
-  `notes/kick-log.md` under `## Fix run 2` BEFORE editing code.
-- **What to do:**
-  1. Write the new VERDICT line from 5c+5d evidence only, in the form:
-     `VERDICT2: <function> rejects because <object>+<offset>=<value> at kick time; writer is <function>; that field originates from <server reply | joiner packet> field <name>`.
-     No measured field, no edit — if 5d found nothing, stop and go
-     back to 5c. Do not add another guessed reply change.
-  2. Make the single change that makes that origin field carry the
-     value a real peer would have. Keep every other reply byte
-     identical. (Known-suspicious inputs to check against the verdict,
-     not to change blindly: `peerAdd` body `statGroup_ids=[0]`,
-     `race_ids=[-1]`; relationship candidates were eliminated in
-     Task 1; `personalStatGroupID` was eliminated in Task 5.)
-  3. If `loginsrv.c` changed: add one `srvclient.py` case asserting the
-     changed field's exact value, print PASS/FAIL.
-  4. Offline test, then live join exactly as Task 5 steps 1–4. Host log
-     decides: no `KICKSEND` for 120 s = success → Task 6. Still kicked
-     → append `## Fix run 2 — STILL KICKED` with the new dump lines and
-     return to Task 5c with the new evidence. One fix attempt per
-     5c→5d→5e loop.
-- **Gotchas:** the joiner screen showing the lobby is the known
-  dead-lobby pattern, never evidence. Quit both games before every
-  DLL copy; joiner restarts after every host restart.
-- **Tests required:** `srvclient.py` all PASS (with `srvtest.exe 110`
-  running) if server code changed; live join with no host `KICKSEND`
-  for 120 s.
-- **Done when:** `notes/kick-log.md` `## Fix run 2` states `NO KICK`
-  (120 s, host log) or `STILL KICKED` with times and dump lines.
-- **Proof:** (executor fills in)
+- **Depends on:** Task 5d (done) + Task 5e offline trace (in `notes/kick-log.md`
+  `## Task 5e — offline trace`, uncommitted).
+
+Note from planner: Task 5e as first written was built on a falsified premise, and
+the executor proved it: the 31-byte packet is a **type-9 `SendData` packet with
+5-byte all-zero inner data — it contains no reason field and is not a
+RemovePeer encoding**. So "trace the decision that sends the 31-byte
+reason-1000 packet" chases a packet that does not exist as described.
+Attempt 3 then traced reason-1000 `PartyService::Disconnect` paths —
+but **no host run (1–4) contains a single `peerremove` line**, so those paths
+are unproven to fire here at all. Two more plan defects: (1) the `KICKSEND`
+stack scan caps at 8 frames (`frames[8]` in `Hook_send`), so the caller above
+`Peer::Send` was never captured — that is the missing probe step, now 5e-3;
+(2) the plan asked the Windows executor for a log file that lives only on the
+Linux host (no ssh from the joiner machine — recorded in 5c). Do not redo any
+offline tracing in this task. Do 5e-1 → 5e-2, then 5e-3 **only if** 5e-2 is
+silent, then 5e-4. One fix attempt per loop, as before.
+
+Corrections to the Verified facts table above (do not re-derive):
+- "kick message 31 bytes … reason 1000": WRONG. 31 B = Socks hdr + envelope15
+  + type-9 `SendData` (`09 01 0600 00` + data5), measured joiner hex in
+  `notes/kick-log.md` Task 5e attempt 1. Host hex still to be measured (5e-2).
+- `KICKSEND` is only a probe label: `Hook_send` logs **any** outgoing 31 B
+  type-9 send with `buf[26]` 0x00/0x6b (cap 16). Its t≈NEWPEER+10.37 s in
+  runs 1–4 is a correlation to explain, not proof that this send is the kick.
+- Validators 1/2/3 passed for the real peer (5d: mode0/state6/qLen=31).
+
+### Task 5e-1: Preserve the offline trace (executor, Windows; no code, no game run)
+
+- [ ] Status: not done
+- **Files:** `notes/kick-decomp/` (new copies), `PLAN-KICK.md`,
+  `notes/kick-log.md` (already modified by 5e trace — KEEP, do not reset).
+- **What to do:** from repo root `D:\aoe2lan-repo` (bash), exactly:
+  1. `cp "/d/Age of Empires II Definitive Edition/dev/ghidra-dec/"kick*.c notes/kick-decomp/`
+  2. `cp "/d/Age of Empires II Definitive Edition/dev/ghidra-scripts/targets.txt" notes/kick-decomp/targets-5e.txt`
+  3. `git status --short notes/kick-decomp/` — expected: only `??` new files.
+     If any tracked file shows ` M` (e.g. `kickchain.c` differs), run
+     `git checkout -- <that file>` for each ` M` file and note it in
+     `notes/kick-log.md`; keep only additions.
+  4. `git add PLAN-KICK.md notes/kick-log.md notes/kick-decomp`
+     `git commit -m "kick: task 5e offline trace - 31B packet is type-9 SendData, not RemovePeer"`
+     `git push`
+  5. `rm BLOCKED.md` (its content is now superseded by this section;
+     never `git add` it).
+  6. Do **NOT** run `sync.cmd` (it copies the stale game-folder lanhook
+     sources over the repo — see Task 5c proof). Targeted add/commit only.
+- **Done when:** `git status --short` is empty and the commit is pushed.
+
+### Task 5e-2: Host-log window from probe run 4 (host operator, Linux; no new run, no code)
+
+- [ ] Status: not done
+- **Owner:** the friend/host operator on the Linux host — this file is only on
+  that machine; the Windows executor cannot fetch it (no ssh, 5c timeline).
+  Executor: after 5e-1 is pushed, send the host operator this block / wait for
+  the push, then `git pull` and do the analysis questions below.
+- **File:** `lanhook-244-13778138.log` (probe run 4's host log; it still
+  exists on the host). On the host, find it and run, verbatim:
+  ```
+  find ~ -name 'lanhook-244-13778138.log' 2>/dev/null
+  cd <directory containing it>
+  F=lanhook-244-13778138.log
+  grep -nE "PlayerReadyRequest|peerremove|Disconnect called|Kicking player|Rejecting packet|marking PeerID|UpdateAdvertisementInfo|KICKSEND|SOCK CH" $F
+  N=$(grep -n "t=105.963s" $F | cut -d: -f1)
+  sed -n "${N},$((N+120))p" $F
+  ```
+- **What to do with the output:** append both outputs **verbatim** (no
+  summarising, no trimming) to `notes/kick-log.md` under
+  `## Host window run 4`, commit `kick: host window run 4`, push.
+  (Same pattern as host commits `b33de3f` / `b3d09a7`.)
+- **Executor analysis after `git pull`** — answer in `## Host window run 4`
+  under a `### Analysis` subheading, facts only:
+  1. Timestamp of `Accepted`/`Rejected`/`corrupt PlayerReadyRequest` vs
+     `EVENT_NEWPEER` t=105.963 s and `KICKSEND` t=116.340 s (deltas in s).
+  2. Does `peerremove` or `Disconnect called with reasonID` appear **anywhere**
+     in the file? `grep -c` both; record the counts (runs 1–4 so far: 0).
+  3. Does `UpdateAdvertisementInfo - read stream failure` appear, and when?
+  4. Host's own 31 B packet: paste the `SOCK CH full` line at t=116.340 s,
+     compare byte-by-byte with the joiner hex in the 5e trace
+     (`001d1301020f…09010600000000000000`), list differing byte indices.
+- **Done when:** `## Host window run 4` exists with verbatim output + the four
+  answers. If a named decision log line sits at kick time → go to 5e-4.
+  If the window shows no decision line at all → go to 5e-3.
+
+### Task 5e-3: Probe v3 — widen the KICKSEND stack 8→24 + full packet hex (only if 5e-2 silent)
+
+- [ ] Status: not done
+- **Files:** `D:\aoe2lan-repo\dev\lanhook\iathook.c` ONLY, inside the existing
+  `KICKSEND` block in `Hook_send` (search `KICKSEND`). Three edits, nothing else:
+  1. `DWORD64 frames[8]; int nfr = 0;` → `DWORD64 frames[24]; int nfr = 0;`
+     and in the scan loop below it `nfr < 8` → `nfr < 24`.
+     Do NOT touch the KICKCAND `seen[8]` / `nseen < 8` — different array.
+  2. The KICKSEND line buffer `char b[240];` (the one right after
+     `DWORD64 *sp = &anchor;`) → `char b[512];` (24 frames × ~12 chars
+     overflow 240). No other `char …[240]` buffer changes.
+  3. Immediately after the existing `log_line(b);` for KICKSEND, add one line
+     labelled `KICKHEX hex=` printing all 31 bytes of `buf` as 62 hex chars,
+     mirroring the KICKPEER raw-dump loop style (`HC_TRY`, `"0123456789abcdef"`,
+     buffer `char hb[240]`, guard `hi < (int)sizeof hb - 4`).
+  Keep KICKPEER, KICKCAND, KICKCODE blocks and `g_KickProbe <= 16` unchanged.
+  (KICKCODE loops over `nfr`, so it covers the new frames automatically.)
+- **Build + offline test (Windows):** `dev\lanhook\build.cmd` →
+  `=== build ok ===`; `srvtest.exe 110` running + `python srvclient.py` →
+  all `PASS` (probe changes no server reply; record any FAIL as pre-existing
+  only if identical before this edit).
+- **Live run (both machines, exactly as Task 5d):** host `./build.sh` (note
+  md5) → deploy to both, games quit first, old DLL aside, md5 verified on
+  joiner → host game restart → joiner restart → join. Host operator appends
+  `grep -E "KICKSEND|KICKHEX|KICKCODE" logs/lanhook-*.log | tail -40` output
+  verbatim to `notes/kick-log.md` under `## Probe run 5`, commit
+  `kick: probe run 5`, push. Executor: `git pull`.
+- **Executor analysis:** every frame is printed as `+0x<rva>`; full VA =
+  `0x140000000 + rva`. For each frame **beyond** `+0x430e34`, run (game
+  folder) `python notes/pdata_bounds.py 0x14<full hex>` and list the function
+  starts. Skip `0x140430bc0`, `0x1404310c0`, `0x1402ca930`, `0x1404da190`
+  (already decompiled in the 5e trace). The first non-skipped function is the
+  decision caller: decompile ONLY it, read only up to its first logging call /
+  branch that leads toward a send or disconnect, and record which
+  object+offset fields it reads. Stop there — do not trace further this loop.
+- **Done when:** `## Probe run 5` exists and names the first non-skipped
+  caller function start, OR records that frames still stop at 8 (then STOP:
+  write that fact in `notes/kick-log.md` and block back to planner — do not
+  widen further by guessing).
+
+### Task 5e-4: VERDICT2 + single fix + live verify (only with a measured line from 5e-2 or 5e-3)
+
+- [ ] Status: not done
+- **Files:** exactly ONE code file, named by the verdict: `loginsrv.c` (if the
+  field originates in a fake-server reply) or joiner-side `iathook.c` (if it
+  originates in a packet we send) — plus one `srvclient.py` case if
+  `loginsrv.c` changed. Write the verdict in `notes/kick-log.md` under
+  `## Fix run 2` **before** editing code, in this form (no measured line =
+  no edit, as before):
+  `VERDICT2: <host log line verbatim @ t=… | decision-caller VA from probe run 5> — it reads <object>+<offset>=<value>; writer is <fn>; that value originates from <server reply field X in loginsrv.c <fn> | joiner packet field Y | local session field Z fed by reply field W>.`
+- **Guardrails:** `peerAdd` `race_ids=[-1]` / `statGroup_ids=[0]` and
+  `matchMembers` `"raceID":-1,"teamID":-1,"statGroupID":0` stay **untouched**
+  unless VERDICT2 names a slot/member field — the 5e trace found no decision
+  read of them. If the origin is local session state with no feeding reply
+  field, STOP and record that in `## Fix run 2` instead of guessing an edit.
+- **Fix:** the single change that makes the origin carry the value a real peer
+  would have; every other reply/packet byte identical.
+- **Tests required:** `srvclient.py` all PASS with `srvtest.exe 110` running
+  (if server code changed; new case asserts the changed field's exact value);
+  then live join exactly as Task 5 steps 1–4. Host log decides.
+- **Done when:** `## Fix run 2` states `NO KICK` (no host `KICKSEND` / kick
+  symptom for 120 s) → Task 6; or `STILL KICKED` with times, host-window
+  lines and any new dump lines → back to 5e-2 with the new evidence.
 
 ## Task 6: Confirm — 2 humans in a lobby for 2 minutes, then Start
 
@@ -550,7 +668,8 @@ the kick, skip to Task 6.
   decompiles; plan + decompiles preserved in `D:\aoe2lan-repo`.
 - [x] Task 5d probe run 4: real `param_2` (or explicit 0 candidates) in
   `notes/kick-log.md`.
-- [ ] Task 5e: one evidenced fix; live join survives 120 s, host log.
+- [ ] Task 5e-1..5e-4: trace preserved+pushed; host window run 4 (or probe
+  run 5) names the decision; one evidenced fix; live join survives 120 s.
 - [ ] Final run (Task 6): no kick for 120 s, Start pressed, outcome recorded.
 - [ ] Both games quit before every DLL copy. No code patch anywhere.
 - [ ] `sync.cmd` run with a one-line message.
