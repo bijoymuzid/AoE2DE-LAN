@@ -71,3 +71,37 @@ joiner's game with the host lobby already up made the lobby appear within
 15 s. The successful-join sessions all asked with `matchType_id=-1`; the
 stale session asked with `matchType_id=0`, but the cause was the stale browser
 state, not the type filter.
+
+## Probe run 1
+
+Host build/run of the Task 2 KICKPEER probe (`49dc19d`), Linux host
+2026-12-10 ~19:50 +06:
+
+| item | value |
+|---|---|
+| host DLL | `dbghelp.dll` 276480 bytes, md5 `f5edc4a2ddc9282c5ff781a480b58552` (`./build.sh`, contains `KICKPEER`) |
+| host log | `logs/lanhook-248-7585770.log` (game pid 76764) |
+| host env | `AOE2LAN_REL=2`, `AOE2LAN_NOKW=1`, `AOE2LAN_RELAY_IP=100.109.201.126`, sessionID `1196910612` |
+| joiner report | "joined and didn't get kicked" (joiner screen) — expected dead-lobby behaviour; host log verdict below is opposite |
+
+Timeline (host log, verbatim context + probe lines):
+
+```
+[t=189.797s] rlink INFO: "WorldwideAdvertisementService::Process - EVENT_NEWPEER" a0=0x0000000000000002 a1=0x0000000000000000 a2=0x000000000000000f a3=0x0000000000000000
+[t=189.970s] HTTP REQ /game/party/peerAdd
+[t=189.970s] HTTP BODY callNum=39&connect_id=1196910612&match_id=1196910612&profile_ids=%5B2949963597078017023%5D&race_ids=%5B-1%5D&sessionID=1196910612&statGroup_ids=%5B0%5D&teamIDs=%5B0%5D
+[t=190.372s] RELSHAPE n=1 cand=2 callNum=40 fullpath=/game/relationship/getRelationships?callNum=40&connect_id=1196910612&sessionID=1196910612
+[t=200.183s] KICKSEND 00 b=0000000140000000 t=0000000000110000 +0x6402d0 +0x644000 +0x6439ed +0x6434ac +0x40d134 +0x774210 +0x774238 +0x430e34
+[t=200.183s] KICKPEER e=0 peer=0x574281e0 f38=63072 i48=0 i4c=0 i100=0
+[t=200.183s] KICKPEER e=0 raw30=020000000000000060f62a8100000000000c84347082dd010000000000000000
+```
+
+Notes:
+
+- Kick 10.386 s after `EVENT_NEWPEER` (200.183 − 189.797) — same ~10.4 s as Task 1.
+- Exactly 2 `KICKPEER` lines in the whole host log (both `e=0`; no `e=1..3` lines printed). No `peerremove` line in the host log either.
+- `raw30` qwords (little-endian): `+0x30=0x2`, `+0x38=0x812af660` (low WORD `0xf660`=63072=`f38`), `+0x40=0x01dd827034840c00`, `+0x48=0x0`.
+
+VERDICT: validators 1 and 2 (0x140643440 / 0x140643670) reject because peer+0x38=63072 (0xf660, neither 3 nor 4) with peer+0x100=0 (i48=0 i4c=0); kick stack includes +0x6434ac (validator 1).
+
+Task 3 check (recomputed from `raw30`): `f38=0xf660=63072` is not 3 or 4 and `i100=0`, so branch 1 of the plan table applies. Only `e=0` was dumped (no `e=1..3` line), so there is no second peer to cross-check against — the plan's "two peers, same values" gotcha does not arise — and `e=0` is taken as the joiner's peer per the probe design. Stack also contains `+0x644000` (validator-3 range) downstream of `+0x6434ac`, and no frame in validator 2's range; the field values still take branch 1, so no decompile is triggered by Task 3 step 3.
