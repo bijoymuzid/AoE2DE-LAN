@@ -792,7 +792,7 @@ Corrections to the Verified facts table above (do not re-derive):
 
 ### Task 5e-3c: Decompile only `0x140f14660`, read to first branch (analysis only)
 
-- [ ] Status: not done
+- [x] Status: done (decompiled only `0x140f14660` to first logging call, `CLASS: GENERIC-DISPATCHER` in `notes/kick-log.md` `## Task 5e-3c — 0x140f14660`, stop per plan)
 - **Depends on:** Task 5e-3b checkpoint review directly above (ticked
   2026-12-10). `FUN_1402c62a0` = `Session::GetState` is resolved from
   the preserved `notes/kick-decomp/kickce280.c` — do not re-derive it
@@ -918,9 +918,7 @@ Corrections to the Verified facts table above (do not re-derive):
   - `git status --short` → empty after the step-5 commit and push.
   - No `VERDICT2:` line written (5e-4 owns it; it needs a writer and
     an origin, neither of which this task establishes).
-- **Proof:** (executor fills in: actual `pdata_bounds` output line
-  including any suffix, decompiler `wrote 1 functions` line, the
-  three correction lines, the four record lines, commit hash)
+- **Proof:** 2026-12-10, analysis only (no tests required by plan; no build, no `srvclient.py`, no game run). `pdata_bounds.py 0x140f14660` -> `VA 0x140f14660 in function 0x140f14660..0x140f14a1d (size 957)  CLEAN-CHECK: gametext.bin offset 0xf13660 len 957`; decompiler -> `wrote 1 functions to D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kick5e3c.c`; three correction lines at `notes/kick-log.md:1600-1602` (`GETSTATE:`/`GATE:`/`CLASS-CORRECTION:` under `### Checkpoint review correction (Task 5e-3c step 1)`); four record lines at `notes/kick-log.md:1606-1609` (`SCANNED:`/`PASSED:`/`STOP-POINT:`/`CLASS: GENERIC-DISPATCHER` in `## Task 5e-3c — 0x140f14660`); preserved copy `notes/kick-decomp/kick5e3c.c` md5 `ae166d8f14a418c3bbbd0980df92759c`, byte-identical to game-folder `dev/ghidra-dec/kick5e3c.c`; commit hash: this commit (`kick: task 5e-3c - decompile 0x140f14660 to first branch`, reported in executor reply). No `VERDICT2:` line written; checkpoint after 5e-3c not ticked.
 
 - [ ] Checkpoint: planner reads `SCANNED:` / `PASSED:` / `STOP-POINT:` /
   `CLASS:` for `0x140f14660` before any further decompile,

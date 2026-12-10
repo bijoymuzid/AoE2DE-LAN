@@ -1595,3 +1595,15 @@ SCANNED: `lVar8 = _DAT_144c9e5f0 + 0xda8;` (lock object passed to `_Mtx_lock(lVa
 PASSED: `bVar3 = (**(code **)(*param_1 + 0x50))(param_1,lVar6,param_2,param_3,lVar9,uVar10);` — `lVar6` is the found/default object as the 2nd argument, `param_2` and `param_3` passed unchanged, `lVar9 = lVar8;`, `uVar10 = 0;`; unresolved: `param_3` getter fields `+0x00`/`+0x08`/`+0x10` — no such getter expression on `param_3` appears in this decompile before the forward; unresolved: `(**(code **)(*param_1 + 0x50))` target name/VA as decompiled
 STOP-POINT: `if ((lVar6 == 0) || (iVar4 = FUN_1402c62a0(lVar6), iVar4 == 1)) {` gating the forward `bVar3 = (**(code **)(*param_1 + 0x50))(param_1,lVar6,param_2,param_3,lVar9,uVar10);` then `_Mtx_unlock(lVar8);` / `return (ulonglong)bVar3;` — no logging call before this forward, and this gate condition reads `lVar6` / `FUN_1402c62a0(lVar6)`, no offset-field expression from SCANNED; unresolved: `FUN_1402c62a0(lVar6)`
 CLASS: GENERIC-DISPATCHER
+
+### Checkpoint review correction (Task 5e-3c step 1)
+GETSTATE: FUN_1402c62a0 (preserved notes/kick-decomp/kickce280.c) is Session::GetState: reads session+0x94, caches to +0x90, returns current state (0=STATE_INVALID, 1=STATE_DISCONNECTED, 2=STATE_CONNECTING, 3=STATE_CONNECTED).
+GATE: 0x1404d9a10 returns 0 (no forward) if session==0 or GetState(session)==1; else forwards via param_1 vtable+0x50. At the kick-time send the forward happened, so session was found and state != 1 for that call.
+CLASS-CORRECTION: GENERIC-DISPATCHER stands; executor reason "no offset-field expression in gate" is superseded — gate reads +0x94 via the GetState callee.
+
+## Task 5e-3c — 0x140f14660
+VA 0x140f14660 in function 0x140f14660..0x140f14a1d (size 957)  CLEAN-CHECK: gametext.bin offset 0xf13660 len 957
+SCANNED: `*param_3` (param_3 offset +0x0, char* dereference) read in `uStack_1b8 = func_0x000140e31090(*param_3);` and again as `(int)*param_3` in the stop-point logging call; no compared value before the stop point; entry assignments quoted verbatim: `uStack_190 = param_4;`, `lStack_188 = param_2;`, `pcStack_180 = param_3;`, `plStack_178 = param_1;`
+PASSED: no adapter/forward call before the stop point; only preceding call quoted verbatim: `uStack_1b8 = func_0x000140e31090(*param_3);` — unresolved: `func_0x000140e31090` (grep `140e31090` in notes/kick-decomp/ found no preserved decompile); the stop-point call receives `(int)*param_3` as its argument; no `0x1404da210` param_3 getter call (`+0x00`/`+0x08`/`+0x10`) is made before the stop point
+STOP-POINT: first logging call in decompile order, before any branch/forward/return: `FUN_140f19210(&UNK_143264280,0,&UNK_143285480,(int)*param_3);` (preserved call-site pattern only: notes/kick-decomp/joinpath.c:45 `FUN_140f19210(&UNK_143264280,0,&UNK_143280000,*param_2);`); unresolved: format string at `&UNK_143285480` and definition of `FUN_140f19210` (grep `140f19210` in notes/kick-decomp/ found call sites only, no definition decompile)
+CLASS: GENERIC-DISPATCHER
