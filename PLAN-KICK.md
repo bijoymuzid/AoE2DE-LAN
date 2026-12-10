@@ -1,0 +1,556 @@
+# PLAN — Fix the lobby auto-kick (second human joining a LAN lobby)
+
+Read this file top to bottom before touching anything. Do exactly what it says,
+in order. If a step says "stop and record", stop and record.
+
+Plain-English summary: a second player joins the lobby, the lobby accepts them,
+and about 10 seconds later the **host's game** throws them out. Nobody pressed
+kick. The host's own code decides the new player is invalid and sends a
+"peer remove" message (reason 1000). This plan finds **exactly which check
+fails** and fixes the *input* to that check. It does not patch game code.
+
+---
+
+## Status 2026-12-10 (read this first — supersedes the VERDICT below)
+
+- Tasks 1, 2, 3, 4, 5, 5b: done. Task 6: BLOCKED. Every live join (REL=2/3/4,
+  Task 4 build, probe runs 1–3) was kicked **10.37–10.4 s after
+  `EVENT_NEWPEER`**. Evidence: `D:\aoe2lan-repo\notes\kick-log.md`.
+- Repo `D:\aoe2lan-repo` clean at `204abc9`; joiner `dbghelp.dll` md5
+  `97543930af7507463a2e7345ebed7c50` (probe-run-3 build) — no drift.
+- Baseline re-verified 2026-12-10 (Windows): `srvtest.exe 110` in background
+  + `python srvclient.py` → `PASS`, exit 0, all cases.
+- **The Task 3 VERDICT is RETRACTED.** It claimed validators 1/2 reject
+  because the dumped mgr-list peer has `peer+0x38` = 63072/47456/46736.
+  That object is not proven to be the validators' `param_2`, and the dump
+  says it almost certainly is not: run 3 `+0x38` qword `0x7e63b690` is a
+  heap-pointer-shaped value, `+0x40` is ASCII (`0WqOc9B`; run 2:
+  `e41","p`), and `+0x78` = `1196914196` = the `peerAdd` sessionID — an
+  advertisement/member object, not an enum+ring-buffer channel object.
+  Also conclusive: the kick stack contains return address `+0x6434ac`,
+  i.e. the return from validator 1's call to `0x1407976e0` on its
+  **dispatch** path (`0x140643440` decompile, `dev/ghidra-dec/kickchain.c`
+  lines 24–35). Validator 1's reject path returns immediately and never
+  makes that call. So for the real `param_2`, either `+0x100 != 0`, or
+  `+0x100 == 0` with `+0x38` u16 in {3,4} — the dumped values are
+  irrelevant. Do not fix anything based on `f38` again.
+- `0x1407976e0` is mislabelled in Verified facts below: it is a
+  ring-buffer writer (memcpy into the circular buffer at `param_2+0x40`;
+  grow via `0x140797050`; returns 0 when growth fails), not a dispatcher.
+- Task 4 fix (`personalStatGroupID` for non-host rows): keep it,
+  `srvclient.py` PASS depends on it, but it did **not** stop the kick.
+- Next: Tasks 5c → 5d → 5e below, then Task 6. Do not run Task 6 until a
+  join survives 120 s with no host `KICKSEND`.
+
+---
+
+## Goal
+
+Stop the host from kicking a joining peer. Prove it with a 2-human lobby that
+stays together for 2+ minutes and then starts a match.
+
+## Context
+
+- **Real source code lives in `D:\aoe2lan-repo`** (git, GitHub
+  `bijoymuzid/AoE2DE-LAN`). The folder `D:\Age of Empires II Definitive
+  Edition\dev\lanhook` holds a STALE copy from Nov 8 — never edit it. Build from
+  the repo.
+- Current state: read `D:\aoe2lan-repo\notes\handoff-2026-11-16-joiner.md` in
+  full. It is the newest and correct description.
+- Two machines: **host** = Linux + Proton, runs the game, `lanhub`, and
+  `supervise.py`. **Joiner** = Windows, runs the game with the DLL from
+  `D:\Age of Empires II Definitive Edition\dbghelp.dll`.
+- The DLL (`dev/lanhook/*.c`, built as `dbghelp.dll`) sits next to the game and
+  answers the game's relic HTTP calls locally (`loginsrv.c`).
+- Commands:
+  - Build (host, Linux): `cd AoE2DE-LAN/dev/lanhook && ./build.sh` → prints md5
+  - Build (Windows, MSVC): `dev\lanhook\build.cmd` → prints `=== build ok ===`
+  - Offline server self-test (Windows, in `D:\aoe2lan-repo`): terminal 1
+    `dev\lanhook\srvtest.exe 600`; terminal 2 `cd dev\lanhook` then
+    `python srvclient.py` → every case prints `PASS`.
+  - Deploy: NEVER copy over a running game. Quit the game, then copy.
+  - Log: `logs/lanhook-<pid>.log` (newest file in `logs/`)
+  - Save work: `/c/WINDOWS/system32/cmd.exe //c 'D:\aoe2lan-repo\sync.cmd' "session NN - one line"`
+- Decompiler (Windows): put one hex VA per line in
+  `dev/ghidra-scripts/targets.txt` (first line `@out <path.c>`), then run
+  `dev\ghidra-decomp.cmd`. Command-line `addr=` args are IGNORED.
+- Static checks (Windows, run from the game folder, need `AoE2DE_s.exe` and
+  `dev/lanhook/gametext.bin`): `python notes/pdata_bounds.py <va>`,
+  `python notes/clean_check.py <va>`, `python notes/find_callers.py <fn-start>`.
+- Out of scope / do NOT touch: `AoE2DE_s.exe`, `steam_api64.dll`,
+  `winmm.dll`, `resources\`, `widgetui\`. Anything in `notes/handoff…` §4 items
+  1–3 (relationships shape 8-slot, presence, login, party peerAdd).
+- **The Arxan rule (hard):** only hook or patch a function whose on-disk bytes
+  equal `gametext.bin` (`clean_check.py` prints CLEAN). Every function on the
+  kick chain below prints ENCRYPTED. So: **no code patches anywhere in this
+  plan.** All fixes are data-side (what the fake server answers).
+- Decisions made:
+  - The kick decision is on the **host**, not the joiner.
+  - We will not guess reply shapes. Each task produces one measured fact.
+  - `AOE2LAN_NOKW=1` stays set on the Windows joiner (watchpoints crash it).
+  - The candidate experiment from the handoff (`AOE2LAN_REL=2,3,4`) runs
+    FIRST because it needs no new code.
+
+### Verified facts this plan is built on (all checked against the decrypted dump)
+
+| VA | What | Clean on disk? |
+|---|---|---|
+| `0x14063fca0..0x14064133a` | packet builder / peer-message processing (contains `0x6402d0`, IAT send returns here; type switch at `0x643fe1`) | ENCRYPTED |
+| `0x140643440..0x1406434bf` | validator 1; rejects when `[peer+0x100]==0` and `[peer+0x38]` is not 3 or 4; sets `[obj+0x10]=-1` on reject | ENCRYPTED |
+| `0x140643670..0x14064368f` | validator 2; same `+0x100`/`+0x38` test, returns false on reject | ENCRYPTED |
+| `0x14064394d..0x140643a0b` | dispatcher entry; logs, then calls `0x1407976e0(peer+0x40)` | ENCRYPTED |
+| `0x140643a20..0x140644270` | validator 3 (large) | ENCRYPTED |
+| `0x1407976e0..0x14079775a` | ring-buffer writer for the buffer at `param_2+0x40` (NOT a dispatcher — see Status) | ENCRYPTED |
+| kick message | 31 bytes, `[21]=09 [22]=01 [23]=06 [26]=6b or 00`, reason 1000 | sent by host |
+
+What is NOT known: which of the three validators (or something after them)
+rejects the joiner, and what value it reads that is wrong.
+
+---
+
+## Task 1: Run the pending `AOE2LAN_REL` experiment (no code change)
+
+- [x] Status: done
+- **Files:** none edited. Only log files are produced.
+- **What to do:**
+  1. On the **host**, make sure the game, `lanhub`, `beaconrelay.py` and
+     `supervise.py` run exactly as in `notes/handoff-2026-11-16-joiner.md` §6.
+     Start the game with `AOE2LAN_REL=2`.
+  2. On the **joiner** (Windows): fully quit the game. Check the DLL is the
+     one with md5 `560d26387adc1fcebafd23e85065678a` (`Get-FileHash
+     .\dbghelp.dll -Algorithm MD5`). If not, copy it from the host build.
+  3. Joiner: launch, Multiplayer, refresh, join the host's lobby. Stay in the
+     lobby for **2 minutes** without pressing Start.
+  4. Watch the host log live:
+     `grep -E "RELSHAPE|KICKSEND|peerremove|NEWPEER" logs/lanhook-*.log`
+  5. Record in `notes/kick-log.md` (create it): host `RELSHAPE … cand=` value,
+     the time of the joiner's join, and whether `KICKSEND` appears and when.
+  6. If kicked: host game restart with `AOE2LAN_REL=3`, repeat steps 3–5. Then
+     `AOE2LAN_REL=4`, repeat once more.
+- **Gotchas:** the joiner must restart its game AFTER every host restart (the
+  BattleServer GUID changes and `HUBFILTER` would hide the lobby). Do not read
+  the joiner's stale ~8 zombie lobby entries as a problem. If the join never
+  starts (`R_MatchExpired`), fix the tailnet/relayIP first — see §5 of the
+  handoff.
+- **Tests required:** this is a manual run, not a unit test. Required cases:
+  - Join with `AOE2LAN_REL=2` → either (a) no `KICKSEND` for 120 s, or
+    (b) `KICKSEND` present, with the seconds-after-join recorded.
+  - Same for `=3` and `=4`.
+- **Done when:** `notes/kick-log.md` has a table row for each of `2`, `3`, `4`
+  with the result (no kick / kicked after N s).
+- **Proof:** 2026-12-06, three live joins, host log decides (details and joiner
+  log names in `notes/kick-log.md`).
+  - REL=2: host `RELSHAPE cand=2`, `EVENT_NEWPEER` t=807.694 s, `KICKSEND`
+    t=818.070 s → kicked after 10.4 s.
+  - REL=3: host `RELSHAPE cand=3`, `EVENT_NEWPEER` t=207.071 s, `KICKSEND`
+    t=217.453 s → kicked after 10.4 s.
+  - REL=4: host `RELSHAPE cand=4`, `EVENT_NEWPEER` t=193.461 s, `KICKSEND`
+    t=203.835 s → kicked after 10.4 s.
+  - Deviation: the joiner DLL is md5 `765125643B6843C21FFC847B9DD0F167`
+    (272896 bytes), not the `560d2638…` build named in the plan; no copy of
+    that build exists on the joiner. The installed DLL logs `REMOTEFIND:` and
+    serves `cand=2/3/4`, so the candidate test itself is valid.
+
+---
+
+## Task 2: Build the kick-cause probe — log why the host rejects the peer
+
+Only do this task if Task 1 still kicks in all three runs. If Task 1 stopped
+the kick, skip to Task 6.
+
+- [x] Status: done
+- **Files:** edit `D:\aoe2lan-repo\dev\lanhook\iathook.c` only. Do not edit
+  anything else.
+- **What to do:**
+  1. Find `Hook_send` in `iathook.c` (search for `KICKSEND`). It already
+     prints a stack snapshot when the 31-byte kick packet is sent.
+  2. Add, right after the existing `KICKSEND` stack lines, a dump of the
+     rejected peer object. Use the same read style as the file's `HC_RD64`
+     calls. Peer pointer: read `g = HC_RD64(g_Base + 0x4C9E5F0)`, then
+     `mgr = HC_RD64(g + 0x1880)`, then `beg = HC_RD64(mgr + 0x70)`,
+     `end = HC_RD64(mgr + 0x78)`. Loop `e` from `0` to
+     `min((end-beg)/0x10, 4) - 1`, read `peer = HC_RD64(beg + 0x10*e)`.
+  3. For each peer print one line `KICKPEER e=<n> peer=0x<ptr> f38=<u16 at
+     peer+0x38> i48=<i32 at +0x48> i4c=<i32 at +0x4c> i100=<i32 at +0x100>`
+     and a second line with 32 raw bytes from `peer+0x30`. These are exactly the
+     fields validators 1 and 2 read (`+0x38`, `+0x48`, `+0x4c`, `+0x100`).
+  4. Bump `InterlockedIncrement(&g_KickProbe) <= 8` to `<= 16` so a slow
+     join is not cut off.
+  5. Build on the host (`./build.sh`), deploy, rerun the join (host game
+     restart, then joiner restart, then join).
+  6. Copy the `KICKPEER` lines into `notes/kick-log.md` under a heading
+     `## Probe run 1`.
+- **Gotchas:** wrap every read in `HC_TRY … __except`. The existing code
+  already does this — copy the pattern. Do not add a new hook or patch.
+  `AOE2LAN_NOKW=1` stays on the joiner; the probe runs on the host.
+- **Tests required:** `srvclient.py` (run as in Context, with `srvtest.exe
+  600` up) still prints PASS for every existing case (the probe does not
+  change server replies, so this must not change).
+- **Done when:** host log contains `KICKPEER` lines for the joiner's peer at
+  the moment of the kick, and `notes/kick-log.md` has them.
+- **Proof:** 2026-12-10 host (Linux) build/run of `49dc19d` via `./build.sh`,
+  DLL 276480 B md5 `f5edc4a2ddc9282c5ff781a480b58552`; host log
+  `lanhook-248-7585770.log`: `EVENT_NEWPEER` t=189.797s, `KICKSEND` +
+  `KICKPEER e=0 peer=0x574281e0 f38=63072 i48=0 i4c=0 i100=0` +
+  `raw30=0200…0000` at t=200.183s (kicked 10.386s after join); lines copied
+  into `notes/kick-log.md` under `## Probe run 1`. Note: Windows
+  `srvclient.py` run showed 3 pre-existing FAILs (hostname-salted profileID
+  vs unsalted client expectation; join-fallback `g_AdvId` clobber) —
+  `srvtest.exe` does not link `iathook.c`, so the probe cannot affect it.
+
+---
+
+## Task 3: Read the probe output and name the failing check
+
+- [x] Status: done
+- **Files:** edit `notes/kick-log.md` only.
+- **What to do:**
+  1. Compare the `KICKPEER` line of the **joiner's** peer with this table:
+     - `i100 == 0` and `f38` is neither `3` nor `4` → validators 1 and 2
+       REJECT this peer. **Cause = peer state field `+0x38` is wrong.**
+     - `i100 == 0` and `f38` is `3` or `4` → validators 1 and 2 pass; the
+       rejection is in validator 3 (`0x140643a20`) or later.
+     - `i100 == 1` → different branch; record it, the `+0x48/+0x4c` values
+       decide.
+  2. Write the verdict as one line in `notes/kick-log.md`:
+     `VERDICT: <which validator> rejects because <field>=<value>`.
+  3. If the verdict is "validator 3 or later", decompile `0x140643a20` and
+     `0x14063fca0` (targets.txt) and record which peer fields it reads before
+     the reject path (the path that ends in the 31-byte send at `0x6402ca`).
+- **Gotchas:** do not guess. If two peers have the same values and only one is
+     kicked, the difference is not in these fields — say so and decompile.
+- **Tests required:** none (analysis task).
+- **Done when:** `notes/kick-log.md` contains a `VERDICT:` line that names a
+  field and a value, or says exactly which function needs decompiling next.
+- **Proof:** 2026-12-10, analysis only (no tests required by plan). Recomputed
+  from the `raw30` hex in `notes/kick-log.md` with `python` (struct unpack):
+  `f38=63072 (0xf660)`, not in (3,4); `i48=0` (raw `+0x48` qword 0); probe line
+  `i100=0`; kick delta 200.183-189.797=10.386 s; stack frames in ranges:
+  validator1 `0x6434ac`, dispatcher-entry `0x6439ed`, validator3-range
+  `0x644000`, packet-builder `0x6402d0`, none in validator2 range. Branch 1
+  applies -> `VERDICT:` line at `notes/kick-log.md:105` names validators 1/2,
+  field `peer+0x38=63072`, `peer+0x100=0`. Caveat recorded there: only `e=0`
+  dumped, no second peer to cross-check. `srvclient.py` not run: Task 3
+  changes markdown only, and Task 2 proof already recorded its 3 pre-existing
+  FAILs as unrelated to `iathook.c` (srvtest does not link it).
+  **Correction 2026-12-10 (see Status): this verdict is retracted.**
+  The `e=0` mgr-list object is an advertisement/member object
+  (`+0x78` = sessionID, `+0x38` pointer-shaped, `+0x40` ASCII), and
+  stack frame `+0x6434ac` proves validator 1 took its dispatch path
+  for its real `param_2`. Tasks 5c/5d find the real object.
+
+---
+
+## Task 4: Fix the server reply that feeds the failing field
+
+- [x] Status: done
+- **Files:** edit `D:\aoe2lan-repo\dev\lanhook\loginsrv.c` only, plus one new
+  test case in `dev/lanhook/srvclient.py`.
+- **What to do:**
+  1. Open `notes/kick-log.md`, read the `VERDICT:` line. It names a peer
+     field. Fix the server reply that produces that field's value. One
+     defect is already known and is ALWAYS worth fixing, but it is **not
+     proven** to be the kick cause — fix it, then re-test rather than
+     assuming: in the `/game/account/getProfileName` handler in
+     `loginsrv.c`, for a player who is NOT the host (`isme == 0`) the reply
+     sends `personalStatGroupID` = the joiner's profileID digits (`idb`).
+     That is wrong (the host's own row uses `mine.statId`), but the kick
+     validators read peer fields `+0x38/+0x48/+0x4c/+0x100`, not a stat
+     group. So treat it as a fix-and-verify, not a guaranteed cure.
+  2. Fix: for `isme == 0`, compute the joiner's stat id from its profileID
+     exactly the way `mk_ids()` does (`statId = 1000000 + (profileId %
+     900000000)`). Concretely: parse `idb` to `DWORD64 pid` with the same
+     digit loop the file already uses (`while (v) { tmp[k++] = '0' + v % 10;
+     v /= 10; }` read backwards), then
+     `bnum(&resp, 1000000 + (pid % 900000000ULL));` in place of the
+     `bs(&resp, idb)` that is emitted for the `isme == 0` row. Do not touch
+     the `isme` row (`mine.statId`).
+  3. Keep every other field byte-identical.
+  4. If the VERDICT instead says the bad value comes from
+     `getRelationships`, pin the winning candidate with `AOE2LAN_REL=<n>`
+     and make that candidate the default in `rel_build()` (`idx` default).
+  5. Add one case to `srvclient.py`: send
+     `GET /game/account/getProfileName?profileIDs=[<any id that is not the
+     host's>]`; assert the reply row's 8th field (`personalStatGroupID`) is
+     `1000000 + (id % 900000000)` and is NOT the id itself. Print
+     `PASS`/`FAIL`.
+  6. **Run the offline test.** It needs the test server running first:
+     - In one terminal: `dev\lanhook\srvtest.exe 600` (the number is how
+       many seconds to stay up — it defaults to 60 and would die mid-test).
+       It prints `login server live on https://127.0.0.1:443/`.
+     - In a second terminal, from `dev\lanhook`: `python srvclient.py`.
+       Every case must print `PASS`.
+- **Tests required:** `dev/lanhook/srvclient.py`:
+  - Existing join case still passes.
+  - New case: `getProfileName` for a non-host id returns a stat-group id that
+    differs from that id (no more `personalStatGroupID == profileID`).
+- **Done when:** `python dev/lanhook/srvclient.py` (with `srvtest.exe 600`
+  running) prints PASS for every case.
+- **Proof:** 2026-12-10, Windows `build.cmd` -> `=== build ok ===`;
+  `srvtest.exe 600` + `python srvclient.py` -> `PASS` (all cases, incl. new:
+  `getProfileName non-host: personalStatGroupID=79017023 (want 79017023)`
+  for id 2949963597078017023). Three pre-existing blockers fixed in the same
+  two files to reach all-PASS: (a) MSVC link failure — `g_Peers`/`g_PeerN`
+  definitions were `static` while `emit_advertisement_x` declares them
+  `extern` (LNK2019); dropped `static`. (b) srvclient profileID expectation
+  was unsalted while `mk_ids()` salts with the machine name — salted with
+  `socket.gethostname()` (verified exact). (c) join passed `useAdvId=!rov`,
+  clobbering the joined lobby id with local `g_AdvId` (join-fallback FAIL);
+  now `0`, per the function's own comment. No reply field other than the
+  Task 4 stat-group value changed.
+
+---
+
+## Task 5: Verify the fix in a live join
+
+- [x] Status: done
+- **Files:** append to `notes/kick-log.md` only.
+- **What to do:**
+  1. Build (`./build.sh` on the host; note the md5 it prints).
+  2. Quit both games. Copy the new DLL to both machines (host: `mv` the old
+     one aside, then `cp`; joiner: copy over `dbghelp.dll`, then check
+     `Get-FileHash .\dbghelp.dll -Algorithm MD5` equals the md5 from step 1).
+  3. Host game restart, then joiner game restart, then join.
+  4. Watch the host log for 120 s: `grep -E "KICKSEND|peerremove" logs/lanhook-*.log`.
+  5. If `KICKSEND` still appears: write `## Fix run 1 — STILL KICKED` with the
+     time delta in `notes/kick-log.md`, then go back to Task 3. Do NOT add
+     more guesses; re-probe.
+  6. If no `KICKSEND` for 120 s: write `## Fix run 1 — NO KICK` and continue
+     to Task 6.
+- **Gotchas:** the joiner must restart AFTER every host restart (GUID
+  changes). Never copy a DLL over a running game — it silently fails.
+- **Tests required:** manual. Case: join → no `KICKSEND` for 120 s.
+- **Done when:** `notes/kick-log.md` has `## Fix run 1` with one of the two
+  outcomes.
+- **Proof:** 2026-12-10 live join (host evidence in `b33de3f`,
+  `## Probe run 2`): host log `lanhook-252-10082908.log` `EVENT_NEWPEER`
+  t=344.812 s, `KICKSEND` t=355.190 s -> kicked after 10.378 s (< 120 s),
+  no `peerremove`; same DLL both machines (276480 B, md5
+  `3274895b09433796a8bf66ed8f52c52d`, verified on joiner before install with
+  game quit); joiner log `lanhook-276-6687187.log` shows
+  `AET_Join/R_Success` and the dead-lobby screen (host log decides).
+  Task 4 fix did not stop the kick -> back to Task 3 / re-probe per plan.
+
+---
+
+## Task 5b: Re-probe — compare probe runs 1–2, widen the KICKPEER dump, capture probe run 3
+
+- [x] Status: done
+- **Files:** edit `D:\aoe2lan-repo\dev\lanhook\iathook.c` only (probe
+  widening), plus append to `notes/kick-log.md`. No server-reply changes and
+  no code patches in this task.
+- **What to do:**
+  1. Analysis first (no code, no game). In `notes/kick-log.md`, compare
+     `## Probe run 1` and `## Probe run 2` in a table under a new heading
+     `## Task 3 redo — probe runs 1 vs 2`: `+0x30`, the `+0x38` qword, `f38`,
+     `+0x40` qword, `i48`, `i4c`, `i100`, and the `peerAdd` HTTP body in each
+     run. Facts only — mark each field stable or changed. Do not name a fix.
+  2. Widen the probe in `Hook_send`, right after the existing `KICKSEND` /
+     `KICKPEER` lines: keep the current `KICKPEER e=… f38=… i48=… i4c=…
+     i100=…` line unchanged, and add a hex dump of `peer+0x00..0xff` (32 bytes
+     per line, labelled `KICKPEER e=<n> off=<hex offset>`). Also print the
+     manager count `(end-beg)/0x10` on the existing line's section. Wrap
+     every read in the file's existing `HC_TRY … __except` pattern. No new
+     hook, no patch.
+  3. Build on the host (`./build.sh`, note md5/size), deploy to both
+     machines with both games quit (old DLL moved aside, md5 verified on
+     the joiner before install). Host restart, then joiner restart, then join.
+  4. Host watches `grep -E "KICKSEND|KICKPEER|EVENT_NEWPEER" logs/lanhook-*.log`.
+     Copy the widened `KICKPEER` lines into `notes/kick-log.md` under
+     `## Probe run 3` and push that as a host commit (same pattern as
+     `b33de3f`). If only `e=0` prints, record that fact.
+- **Gotchas:** `f38` changed between runs 1 and 2 (63072 -> 47456) while
+  `i48/i4c/i100` stayed 0 — do not treat `peer+0x38` as a stable enum.
+  `AOE2LAN_NOKW=1` stays on the joiner; the probe runs on the host. Task 6
+  stays blocked until a fix survives 120 s — do not run it in this task.
+- **Tests required:** `srvclient.py` (with `srvtest.exe 600` running) still
+  prints PASS for every case; host `./build.sh` succeeds and prints its md5.
+- **Done when:** `notes/kick-log.md` has both the `## Task 3 redo — probe
+  runs 1 vs 2` table and `## Probe run 3` with the widened dump lines.
+- **Proof:** 2026-12-10. Step 1 table in `notes/kick-log.md` (`ea427fb`);
+  Windows `build.cmd` -> `=== build ok ===`; `srvtest.exe 600` +
+  `python srvclient.py` -> PASS (all cases); host-built DLL 278016 B md5
+  `97543930af7507463a2e7345ebed7c50` verified on the joiner before install
+  (game quit, old DLL aside); host commit `b3d09a7` `## Probe run 3`:
+  `mgrcount=1`, 8 widened `off=` dumps, `EVENT_NEWPEER` t=176.456 s ->
+  `KICKSEND` t=186.826 s (10.370 s); joiner log
+  `lanhook-15728-7606140.log` shows `AET_Join/R_Success` t=41.078 s.
+
+---
+
+## Task 5c: Offline RE — identify the validators' real `param_2` and who writes its fields (no game run, no DLL change)
+
+- [x] Status: done (host-log timeline caveat below)
+- **Files:** `dev/ghidra-scripts/targets.txt` (edit, game-folder copy),
+  new `dev/ghidra-dec/kickchain2.c` (create via decompiler), append to
+  `D:\aoe2lan-repo\notes\kick-log.md`. Plus preservation copies (step 5).
+  No `*.c` in `dev/lanhook/` is edited in this task.
+- **What to do:**
+  1. Decompile the rest of the chain. Overwrite
+     `dev/ghidra-scripts/targets.txt` with exactly:
+     `@out D:/Age of Empires II Definitive Edition/dev/ghidra-dec/kickchain2.c`
+     then one VA per line: `0x140643a20`, `0x14063fca0`, `0x140797050`.
+     Run `dev\ghidra-decomp.cmd`. (Existing `kickchain.c` already covers
+     `0x140643440`, `0x140643670`, `0x1407976e0`, `0x14064394d` — reuse it.)
+  2. In `notes/kick-log.md` under `## Task 5c — who is param2`, answer from
+     the decompiles only, one line each: (a) Is `param_2` the same type in
+     `0x140643440`, `0x140643670`, `0x14064394d`? Name the shared fields
+     read (`+0x38`, `+0x48`, `+0x4c`, `+0xf0`, `+0xf8`, `+0x100`).
+     (b) Which function constructs it / where does it live (global, stack,
+     heap via which allocator)? (c) In `0x140643a20`, what does the type
+     switch at `0x643fe1` do for types 6 and 7–10, and which call enqueues
+     the 31-byte reason-1000 packet that `0x14063fca0` (send at `0x6402ca`)
+     flushes? (d) Who writes `param_2+0x38` (u16) and `param_2+0x100`
+     (i32)? Use `python notes/find_callers.py 0x140643440` and
+     `0x140643670` (game folder) if direct writers are not visible.
+  3. Reinterpret probe run 3 in the same section (table, facts only):
+     `peer+0x0` vtable `0x143666f00` (look it up in
+     `D:\aoe2lan-repo\notes\rtti_tables.json`), `+0x30=2`,
+     `+0x38=0x7e63b690`, `+0x40` ASCII, `+0x78=1196914196` (= `peerAdd`
+     sessionID in that run), `+0x90` = 3,3. State explicitly whether
+     this object can be `param_2`, citing the `+0x6434ac` stack frame.
+  4. Timeline on the host (no new run): in the existing host log
+     `lanhook-244-11168465.log`, list every line from `EVENT_NEWPEER`
+     t=176.456 s to `KICKSEND` t=186.826 s. In particular find the
+     PlayerReadyRequest arrival time (handoff §4.4: kick is ~4 ms after
+     it) and paste those lines under `## Task 5c — run 3 timeline`.
+  5. Preserve everything in the repo (it currently lives only in the game
+     folder): copy `PLAN-KICK.md` → `D:\aoe2lan-repo\PLAN-KICK.md`, and
+     `dev/ghidra-dec/kickchain.c`, `kickchain2.c`, `ready.c`, `joinpath.c`
+     → `D:\aoe2lan-repo\notes\kick-decomp\`. Commit with
+     `D:\aoe2lan-repo\sync.cmd "kick: preserve plan+decompiles, task 5c analysis"`.
+- **Gotchas:** `addr=` args to the decompiler batch are IGNORED — only
+  `targets.txt` counts. The raw stack scan in `KICKSEND` can contain
+  stale slots; treat `+0x6434ac` as proof only together with the
+  `0x140643440` decompile. Do not build or deploy any DLL in this task.
+- **Tests required:** none new (analysis only). No code changed, so no
+  rebuild and no `srvclient.py` run is required.
+- **Done when:** `notes/kick-log.md` has both Task 5c sections answering
+  2(a)–(d) and step 3–4, and `git -C D:\aoe2lan-repo status` is clean
+  after the preservation commit.
+- **Proof:** 2026-12-10. `dev\ghidra-decomp.cmd` -> `wrote 3 functions to .../kickchain2.c` (PacketEnd/socksWrite/queue-grow); `find_callers.py 0x140643440` -> `caller site 0x14040d106`, `0x140643670` -> `0x14040d11b`, `0x140643a20` -> `0x14040d12f` (single wrapper `0x14040d070`). Answers 2(a)-(d) + run-3 reinterpretation in `notes/kick-log.md` `## Task 5c — who is param2`: real param_2 is the heap Socks peer from `FUN_14063b310` (0x168); `+0x100` written only there (mode arg: 0=TCP, !=0=UDP at `FUN_14063d400`); `+0x38` writers enumerated; kick stack proves mode0/state6 (validators passed, decision above Socks). Correction recorded: mode-0 pass-set is {3,4,5,6}, not {3,4}. Step 4 timeline: host log `lanhook-244-11168465.log` absent on joiner (searched `./logs`, repo `logs/`, git history) — recorded as missing in `## Task 5c — run 3 timeline`, no lines fabricated. Step 5: plan + decompiles preserved in repo `notes/kick-decomp/`; committed by targeted git commit with sync.cmd's message (sync.cmd itself not run here: on the joiner it would copy the stale Nov-8 game-folder `dev/lanhook/*.c` over the repo sources).
+
+## Task 5d: Probe v2 — dump the real `param_2` at kick time
+
+- [ ] Status: not done
+- **Depends on:** Task 5c.
+- **Files:** edit `D:\aoe2lan-repo\dev\lanhook\iathook.c` only (inside the
+  existing `KICKSEND` block in `Hook_send`, after the KICKPEER block),
+  plus append to `notes/kick-log.md`.
+- **What to do:**
+  1. Keep the existing KICKPEER dump unchanged (comparison baseline).
+  2. Add a candidate scan of the current thread's stack: from `&anchor`
+     up to `min(sbase - 8, anchor + 0x4000)`, step 8 bytes, read qword
+     `cand`. Skip unless all hold (each read inside the file's existing
+     `HC_TRY … __except` pattern): `cand` in heap range
+     (`cand > base + 0x4000000` is false — accept any nonzero `cand`
+     below `base`), u16 at `cand+0x38` in 0..16, i32 at `cand+0x100`
+     in {0,1}, qword at `cand+0x40` nonzero and its low word != u16 at
+     `cand+0x38` (rejects the mgr member object, whose `+0x40` is ASCII).
+     Cap output at 8 candidates. This is a heuristic probe, label it so.
+  3. For each accepted candidate print one line:
+     `KICKCAND ptr=0x… f38=<u16> i48=<i32> i4c=<i32> i100=<i32> f0=<i32 at +0xf0> raw40..4f=<16 hex bytes at +0x40> rawf0=<16 hex bytes at +0xf0>`
+     using the file's existing `hput`/`dput`/`iput_i32` helpers.
+  4. If Task 5c instead found `param_2` reachable from a global
+     (`[base+X]` then fixed offsets), ALSO dump that object directly
+     with the same field list, labelled `KICKREAL`. One of the two
+     branches must fire; record which.
+  5. Build on host (`./build.sh`, note md5), deploy to both machines
+     (games quit, old DLL aside, md5 verified on joiner), restart host
+     game then joiner, join, watch host log. Copy all `KICKCAND`/
+     `KICKREAL` lines into `notes/kick-log.md` under `## Probe run 4`.
+- **Gotchas:** never dereference a candidate without `HC_TRY`. The scan
+  must stay inside the existing `g_KickProbe <= 16` budget — do not
+  raise it. If zero candidates print, record that fact; do not widen
+  the filter by guessing (go back to Task 5c).
+- **Tests required:** `srvtest.exe 110` running + `python srvclient.py`
+  → `PASS` (all cases). Probe does not change server replies.
+- **Done when:** `notes/kick-log.md` `## Probe run 4` contains the
+  candidate/real lines from the host kick, or an explicit
+  `0 candidates` record.
+- **Proof:** (executor fills in)
+
+## Task 5e: Fix the input that feeds the real failing field, then re-verify
+
+- [ ] Status: not done
+- **Depends on:** Task 5d.
+- **Files:** exactly ONE of: `D:\aoe2lan-repo\dev\lanhook\loginsrv.c`
+  (if 5c/5d name a fake-server reply field) or `iathook.c` on the
+  joiner side (if they name a field our connect/ready packet carries),
+  plus one new case in `dev/lanhook/srvclient.py` if `loginsrv.c`
+  changed. Name the choice, and the field+writer evidence, in
+  `notes/kick-log.md` under `## Fix run 2` BEFORE editing code.
+- **What to do:**
+  1. Write the new VERDICT line from 5c+5d evidence only, in the form:
+     `VERDICT2: <function> rejects because <object>+<offset>=<value> at kick time; writer is <function>; that field originates from <server reply | joiner packet> field <name>`.
+     No measured field, no edit — if 5d found nothing, stop and go
+     back to 5c. Do not add another guessed reply change.
+  2. Make the single change that makes that origin field carry the
+     value a real peer would have. Keep every other reply byte
+     identical. (Known-suspicious inputs to check against the verdict,
+     not to change blindly: `peerAdd` body `statGroup_ids=[0]`,
+     `race_ids=[-1]`; relationship candidates were eliminated in
+     Task 1; `personalStatGroupID` was eliminated in Task 5.)
+  3. If `loginsrv.c` changed: add one `srvclient.py` case asserting the
+     changed field's exact value, print PASS/FAIL.
+  4. Offline test, then live join exactly as Task 5 steps 1–4. Host log
+     decides: no `KICKSEND` for 120 s = success → Task 6. Still kicked
+     → append `## Fix run 2 — STILL KICKED` with the new dump lines and
+     return to Task 5c with the new evidence. One fix attempt per
+     5c→5d→5e loop.
+- **Gotchas:** the joiner screen showing the lobby is the known
+  dead-lobby pattern, never evidence. Quit both games before every
+  DLL copy; joiner restarts after every host restart.
+- **Tests required:** `srvclient.py` all PASS (with `srvtest.exe 110`
+  running) if server code changed; live join with no host `KICKSEND`
+  for 120 s.
+- **Done when:** `notes/kick-log.md` `## Fix run 2` states `NO KICK`
+  (120 s, host log) or `STILL KICKED` with times and dump lines.
+- **Proof:** (executor fills in)
+
+## Task 6: Confirm — 2 humans in a lobby for 2 minutes, then Start
+
+- [ ] Status: not done
+- **Files:** append to `notes/kick-log.md` only.
+- **What to do:**
+  1. Host: game restart, normal env (no `AOE2LAN_REL` pin).
+  2. Joiner: game restart, join.
+  3. Both stay in the lobby 2 minutes. Record `KICKSEND` absent.
+  4. Host presses Start. Record whether the game launches for both and
+     whether the joiner reaches the match (host log `StartLaunchGame` /
+     `LAUNCH_GAME` lines, joiner log reaches the loading screen).
+  5. Append a `## Final run` section with times and outcomes.
+- **Tests required:** manual. Cases: no kick for 120 s; Start launches.
+- **Done when:** `notes/kick-log.md` `## Final run` states both outcomes.
+- **Proof:** (executor fills in)
+
+---
+
+## Final checklist
+
+- [ ] Task 1 table complete (REL = 2, 3, 4).
+- [ ] If kicked: `KICKPEER` probe lines in `notes/kick-log.md`.
+- [ ] ~~A `VERDICT:` line naming the failing field and value.~~ RETRACTED
+  2026-12-10 (see Status) — replaced by VERDICT2 in Task 5e, proven from
+  the real `param_2` dump, not the mgr-list object.
+- [x] Server reply corrected in `loginsrv.c` (Task 4, not the kick cause);
+  `srvclient.py` all PASS with `srvtest.exe 600` running.
+- [x] Task 5c: `param_2` identity + writers of `+0x38`/`+0x100` named from
+  decompiles; plan + decompiles preserved in `D:\aoe2lan-repo`.
+- [ ] Task 5d probe run 4: real `param_2` (or explicit 0 candidates) in
+  `notes/kick-log.md`.
+- [ ] Task 5e: one evidenced fix; live join survives 120 s, host log.
+- [ ] Final run (Task 6): no kick for 120 s, Start pressed, outcome recorded.
+- [ ] Both games quit before every DLL copy. No code patch anywhere.
+- [ ] `sync.cmd` run with a one-line message.
+
+---
+
+## Self-check notes (for the executor, not a task)
+
+- The `.text` dump used by `pdata_bounds.py` / `clean_check.py` / `find_callers.py`
+  is `D:\Age of Empires II Definitive Edition\dev\lanhook\gametext.bin`
+  (not in git; copy to `dev/lanhook/gametext.bin` in the repo if a script
+  needs it there).
+- Addresses in this plan are image-base VAs (`0x140000000` base). The live
+  address is `g_Base + (VA - 0x140000000)`.

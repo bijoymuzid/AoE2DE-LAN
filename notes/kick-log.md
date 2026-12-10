@@ -219,3 +219,165 @@ Task 5b complete: `## Task 3 redo — probe runs 1 vs 2` (`ea427fb`) and
 dump fired on the host at the kick. Next step is analysis of the widened
 dump under a new plan task — Task 6 remains blocked until a join
 survives 120 s.
+
+## Task 5c — who is param2
+
+Decompiles: `notes/kick-decomp/` (preserved this task). Plan batch:
+`kickchain2.c` = `0x140643a20` (PacketEnd), `0x14063fca0` (socksWrite),
+`0x140797050` (queue-grow). Follow-ups from `find_callers.py` (one caller
+site each for the three validators, all in wrapper `0x14040d070`):
+`kickchain2b.c` (wrapper, `0x140797b90` header back-patch), `kickchain2c.c`
+(`0x1406413b6` Socks::Send entry, `0x1406597d0`, `0x140641560`
+Socks::AnimateAll tick), `kickchain2d.c` (`0x14063dbe0` socksConnect,
+`0x14063d7b0` connect-complete), `kickchain2e.c` (`0x14063e770`
+Socks::Connect, `0x14063f060` socksRead), `kickchain2f.c` (`0x14063d400`
+socksOpen, `0x140644620` Socks::Bind), `kickchain2h.c` (`0x14063b310` peer
+factory), `kickchain2i.c` (`0x14040c8f0` create-peer wrapper),
+`kickchain2j.c` (`0x140653100`, `0x140645490` Socks::Accept),
+`kickchain2k.c` (`0x140774210` BattleServerRelay send wrapper).
+(`kickchain2g.c` was a byte-pattern false lead, not preserved.)
+
+Correction to the plan's Verified facts: for mode `+0x100 == 0` the
+PacketBegin/PacketSend/PacketEnd condition
+`(x != 4) && (((x - 3) & 0xfffc) != 0 || x == 4)` passes for
+`x in {3,4,5,6}` (5: `(5-3)&0xfffc == 0`; 6: `(6-3)&0xfffc == 0`),
+not only {3,4}. 7+ rejects; 0,1,2 reject.
+
+(a) Same type in all three: **yes.** Wrapper `FUN_14040d070`
+(`kickchain2b.c:40-52`) locks the mutex at `outer+0x10`, passes
+`outer+0x60` as arg1 and the *same* `param_2` pointer unchanged to
+PacketBegin `0x140643440` (call at `0x14040d106`), PacketSend-mid
+`0x140643670` (`0x14040d11b`, payload `param_3`, length `param_4`), then
+PacketEnd `0x140643a20` (`0x14040d12f`), sharing the stack out-param
+(`uStackX_8`, filled by PacketBegin with `{+0x48 qLen, +0x4c qStart}`).
+Shared fields read on `param_2`: `+0x38` u16 state, `+0x40` send-queue
+buffer ptr, `+0x48` i32 qLen, `+0x4c` i32 qStart, `+0x50` i32 qEnd
+(cleared on the mode-1 path), `+0xf0` i32 socket id and `+0xf8` i64
+SOCKET (PacketEnd direct send + all log lines), `+0x100` i32 protocol
+mode, `+0x158` TLS object ptr (PacketEnd mode-1 and socksWrite). The
+standalone entry `0x14064394d` (PacketSend) uses the same layout via
+unregister `unaff_R13` (`+0xf0/+0xf8` log, `+0x40` queue write).
+Naming from log strings: `0x140643440` = `Socks::PacketBegin`,
+`0x140643a20` = `Socks::PacketEnd`, `0x14063fca0` = `Socks::socksWrite`,
+`0x140641560` = `Socks::AnimateAll`, `0x1407976e0` = queue writer
+(QueueAppend/QueueWrite), `0x140797b90` = queue header writer,
+`0x140797050` = queue grow (`malloc`/`free`, doubles capacity).
+
+(b) Constructed by `FUN_14063b310(ctx, mode, tlsArg)` (`kickchain2h.c`):
+**heap**, `operator new(0x168)`, zero-init, `+0xf0` = ctx id counter
+(`*(ctx+0x14)++`), `+0xf8` SOCKET = -1, `+0x100` = mode arg,
+`+0x150` = tlsArg, both queues `malloc(0xffff)` (send queue at `+0x40`
+labelled `"Socks::SendQueue"` at `+0x58`, receive queue at `+0x98`
+labelled `"Socks::ReceiveQueue"` at `+0xb0`), inserted in the ctx
+intrusive list via a `0x18` node (`node[2]` = peer) — the list
+AnimateAll walks (`plVar12[2]`). Not a global, not stack. Creators:
+wrapper `FUN_14040c8f0` (enum 0 -> mode 0, tlsArg = `*(outer+8)`;
+enum 1 -> mode 1, tlsArg 0; other -> NULL), `FUN_140653100` (mode 0
+hardcoded), Socks::Accept `FUN_140645490` (mode inherited from
+listener, tlsArg 0 then copied from listener `+0x150` if present).
+
+(c) PacketEnd type handling (`kickchain2.c:288-293`, call site
+`0x140643ffb`): after header back-patch
+`FUN_140797b90(peer+0x40, qLenBefore, htons(payloadLen))` succeeds,
+`state == 6 || (state-7) < 4` (i.e. 7..10) -> call socksWrite
+`FUN_14063fca0` immediately. Types 6,7,8,9,10 all do the same (flush
+now); any other state leaves the packet queued for AnimateAll's
+write-ready flush (`kickchain2c.c:1439`). Mode `+0x100 == 1` never
+reaches this: PacketEnd `send()`s directly (or via TLS object
+`FUN_140647260` at `+0x158`) and zeroes qLen/qEnd. **Which call enqueues
+the 31-byte packet:** none inside PacketEnd/socksWrite. Enqueue is the
+wrapper chain — PacketBegin writes a 2-byte placeholder via
+`FUN_1407976e0(peer+0x40, tmp, 2)` at `0x1406434a7`; PacketSend-mid
+writes the caller's payload via `FUN_1407976e0(peer+0x40, payload, len)`
+(`kickchain.c` PacketSend tail); PacketEnd back-patches the u16be
+length via `FUN_140797b90` at `0x140643f46`; socksWrite then `send()`s
+from `buf+qStart`. The payload bytes themselves are built by the
+session layer above the wrapper (stack: `0x140774210`
+BattleServerRelay::Send wrapper, virtual slot +0x78, source string
+`rlink\internal\relay\battleserverrelay\battleserverrelay.cpp`;
+`0x140430bc0` above it). That builder was not decompiled in this task.
+
+(d) Writers of `param_2+0x38` (u16 state): factory = 0 (`kickchain2h.c`);
+`FUN_14063e770` Socks::Connect = 4 when hostname needs async resolve
+(`kickchain2e.c:329`, DNS handle at `+0x08`); `FUN_14063dbe0`
+socksConnect = 3 on `WSAEINPROGRESS (0x2733)`, deadline `+0x108` =
+now+10000 (`kickchain2d.c:205`); `FUN_14063d7b0` connect-complete = 6,
+creates TLS object at `+0x158` when `+0x150` ctx present
+(`kickchain2d.c:600`); Socks::Accept = 6 (UDP-associate and plain TCP),
+= 5 when listener has a TLS ctx (TLS handshake; `kickchain2j.c:213,348,413`);
+AnimateAll tick = 7->8/9 on sendwait drained or 10000 ms timeout
+(`9 - (+0x158 != 0)`), 8->9 TLS-shutdown done/timeout, 9->10/11 after
+`shutdown(SD_SEND)`, 10->11 on flag `&4`, 11 closesocket then resets
+state 0 (zeroes `+0x48..0x53`, `+0xa0..0xab`, `+0x108`, socket=-1)
+(`kickchain2c.c:611,619,947,1021,1111`). No writer of state 7 was found
+in the decompiled set (the disconnect initiator is elsewhere).
+Writers of `param_2+0x100` (i32 protocol): **only the factory**
+`FUN_14063b310` (`mov [peer+0x100], ebx` at `0x14063b3c4`,
+`kickchain2h.c:52` in decompile). Values are chosen by its callers in
+(b): 0 or 1 only; no creator of values >= 2 was found. Effect read in
+`FUN_14063d400` socksOpen: `+0x100 == 0` -> `socket(AF_INET,
+SOCK_STREAM, IPPROTO_TCP=6)`; `!= 0` -> `socket(AF_INET,
+SOCK_DGRAM, IPPROTO_UDP=17)`.
+
+Kick-send deduction (stack frames from probe runs 1-3:
+`+0x6402d0` socksWrite after `send`, `+0x644000` PacketEnd return after
+socksWrite call at `0x140643ffb`, `+0x40d134` wrapper return after
+PacketEnd call at `0x14040d12f`; `+0x6434ac`/`+0x6439ed` PacketBegin/
+PacketSend queue-write returns treated as stale-slot corroboration
+only, per plan gotcha): PacketEnd took the mode != 1 branch, state was
+in {6,7,8,9,10}, and socksWrite's guard `!(mode==0 && state!=6)` passed.
+Combined with PacketBegin dispatch: **(mode 0, state 6) or
+(mode not in {0,1}, state 6..10).** Known creators only make mode 0/1
+and mode 1 is excluded by the stack, so the real `param_2` at kick time
+was almost certainly mode 0 / state 6 — a connected TCP Socks peer.
+The three validators did **not** reject this send; the kick decision
+was made above the Socks layer (BattleServerRelay/session caller).
+
+Reinterpretation of probe run 3's mgr-list object (facts only):
+
+| field | run 3 value | read |
+|---|---|---|
+| `+0x00` | `0x143666f00` | vtable-shaped ptr; **no entry** `vtable=0x143666f00` in `notes/rtti_tables.json` (checked whole file) |
+| `+0x08/+0x10/+0x18` | `0x8044c490`, `0x8044ca18`, `0x8044cbe6` | heap pointers |
+| `+0x20` | bytes `\x02":2,"Pl` | JSON fragment inside a string member |
+| `+0x30` | `2` | small int / string header |
+| `+0x38` | `0x7e63b690` (f38=46736) | heap pointer, not a state enum |
+| `+0x40` | bytes `\x000WqOc9B` | ASCII (id/guid text), not a queue buffer ptr |
+| `+0x48/+0x4c` | 0, 0 | — |
+| `+0x50` | `0x6b1abc9b` | id-like; `+0x54` = 0 (a real send queue's qSize here is `0xffff` from the factory) |
+| `+0x70` | 15 | std::string SSO capacity marker shape |
+| `+0x78` | `1196914196` | this run's `peerAdd` sessionID |
+| `+0x90` | i32 3, i32 3 | two small ints |
+| `+0x98/+0xa8/+0xc8/+0xf8` | `\x017257.0 `, `\0","Samp`, `"5.9`, `:"None"` | more JSON/text fragments |
+
+**This object cannot be `param_2`.** A real Socks peer has no vtable
+(factory is plain `new(0x168)` memory, `+0x00` is a u16 flags field),
+its `+0x40` is a `malloc(0xffff)` queue buffer and `+0x54` capacity is
+`0xffff`; this object holds JSON text and the `peerAdd` sessionID at
+`+0x78` — an advertisement/member object. Independently, the
+`+0x6434ac` frame proves PacketBegin took its dispatch (queue-write)
+path for its real `param_2` (see Status correction).
+
+## Task 5c — run 3 timeline
+
+**Blocked by missing file, recorded as fact:** host log
+`lanhook-244-11168465.log` is not on this (joiner) machine — absent
+from `./logs/`, from `D:\aoe2lan-repo\logs\`, and from repo git
+history. The host (`100.109.201.126`) answers ping, but no ssh
+keys/config exist on this machine and no remote-access method is
+documented in the handoff. So the host lines between `EVENT_NEWPEER`
+t=176.456 s and `KICKSEND` t=186.826 s cannot be listed here, and the
+PlayerReadyRequest arrival time on the host is **not** in the available
+evidence. What exists is already copied in `## Probe run 3` above
+(NEWPEER, peerAdd, RELSHAPE, KICKSEND/KICKPEER). Joiner-side log
+`lanhook-15728-7606140.log` (joiner clock, not host arrival) shows the
+joiner sending PlayerReadyRequest at t=41.078/41.422/41.781 s.
+GUESS (labelled guess, not a finding): the recurring 10.37-10.4 s
+matches a 10000 ms deadline shape (AnimateAll/connect deadlines are
+now+10000 in ms), but which deadline fires is not proven by any
+available log line.
+
+Task 5c done except the host-log timeline above, which needs the host
+log file. No DLL built/deployed, no `srvclient.py` run (analysis only,
+per plan).
+
